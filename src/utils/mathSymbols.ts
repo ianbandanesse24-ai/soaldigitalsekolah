@@ -269,11 +269,13 @@ const SUPERSCRIPT_MAP: Record<string, string> = {
   '7': '⁷',
   '8': '⁸',
   '9': '⁹',
+  i: 'ⁱ',
   n: 'ⁿ',
   x: 'ˣ',
   y: 'ʸ',
   '+': '⁺',
   '-': '⁻',
+  '−': '⁻',
   '=': '⁼',
   '(': '⁽',
   ')': '⁾',
@@ -290,67 +292,221 @@ const SUBSCRIPT_MAP: Record<string, string> = {
   '7': '₇',
   '8': '₈',
   '9': '₉',
-  n: 'ₙ',
+  a: 'ₐ',
+  e: 'ₑ',
   i: 'ᵢ',
   j: 'ⱼ',
   k: 'ₖ',
+  m: 'ₘ',
+  n: 'ₙ',
+  o: 'ₒ',
+  p: 'ₚ',
+  r: 'ᵣ',
+  s: 'ₛ',
+  t: 'ₜ',
+  u: 'ᵤ',
+  v: 'ᵥ',
+  x: 'ₓ',
   '+': '₊',
   '-': '₋',
+  '−': '₋',
 };
 
+const SIMPLE_FRACTION_UNICODE: Record<string, string> = {
+  '1/2': '½',
+  '1/3': '⅓',
+  '2/3': '⅔',
+  '1/4': '¼',
+  '3/4': '¾',
+  '1/5': '⅕',
+  '2/5': '⅖',
+  '3/5': '⅗',
+  '4/5': '⅘',
+  '1/6': '⅙',
+  '5/6': '⅚',
+  '1/8': '⅛',
+  '3/8': '⅜',
+  '5/8': '⅝',
+  '7/8': '⅞',
+};
+
+function unwrapBraceGroup(input: string, startIdx: number): { content: string; endIdx: number } | null {
+  if (input[startIdx] !== '{') return null;
+  let depth = 0;
+  for (let i = startIdx; i < input.length; i++) {
+    if (input[i] === '{') depth++;
+    else if (input[i] === '}') {
+      depth--;
+      if (depth === 0) {
+        return { content: input.slice(startIdx + 1, i), endIdx: i + 1 };
+      }
+    }
+  }
+  return null;
+}
+
+function replaceLatexFractions(input: string): string {
+  let out = input;
+  const cmdRegex = /\\(?:d|t)?frac\s*/;
+  let safety = 0;
+  while (safety < 40) {
+    safety++;
+    const match = cmdRegex.exec(out);
+    if (!match) break;
+    const afterCmd = match.index + match[0].length;
+    const numGroup = unwrapBraceGroup(out, afterCmd);
+    if (!numGroup) break;
+    let denStart = numGroup.endIdx;
+    while (denStart < out.length && /\s/.test(out[denStart])) denStart++;
+    const denGroup = unwrapBraceGroup(out, denStart);
+    if (!denGroup) break;
+
+    const numClean = numGroup.content.trim();
+    const denClean = denGroup.content.trim();
+    const simpleKey = `${numClean}/${denClean}`;
+    let formatted: string;
+    if (SIMPLE_FRACTION_UNICODE[simpleKey]) {
+      formatted = SIMPLE_FRACTION_UNICODE[simpleKey];
+    } else {
+      const wrapNum = /[\s+\-−×·/]/.test(numClean) ? `(${numClean})` : numClean;
+      const wrapDen = /[\s+\-−×·/]/.test(denClean) ? `(${denClean})` : denClean;
+      formatted = wrapNum.includes('(') || wrapDen.includes('(')
+        ? `${wrapNum} / ${wrapDen}`
+        : `${wrapNum}/${wrapDen}`;
+    }
+    out = out.slice(0, match.index) + formatted + out.slice(denGroup.endIdx);
+  }
+  return out;
+}
+
+function replaceLatexRoots(input: string): string {
+  let out = input;
+  const cmdRegex = /\\sqrt(?:\[([^\]]+)\])?\s*/;
+  let safety = 0;
+  while (safety < 40) {
+    safety++;
+    const match = cmdRegex.exec(out);
+    if (!match) break;
+    const degree = (match[1] || '').trim();
+    const rootSymbol = degree === '3' ? '∛' : degree === '4' ? '∜' : '√';
+    const afterCmd = match.index + match[0].length;
+    const grp = unwrapBraceGroup(out, afterCmd);
+    if (!grp) {
+      out = out.slice(0, match.index) + rootSymbol + out.slice(afterCmd);
+      continue;
+    }
+    const inner = grp.content.trim();
+    const formatted =
+      inner.length <= 2 && !/[\s+\-−×·/]/.test(inner)
+        ? `${rootSymbol}${inner}`
+        : `${rootSymbol}(${inner})`;
+    out = out.slice(0, match.index) + formatted + out.slice(grp.endIdx);
+  }
+  return out;
+}
+
+function stripLatexMathDelimiters(input: string): string {
+  return input
+    .replace(/\$\$([\s\S]*?)\$\$/g, (_, inner: string) => inner.trim())
+    .replace(/\\\(([\s\S]*?)\\\)/g, (_, inner: string) => inner.trim())
+    .replace(/\\\[([\s\S]*?)\\\]/g, (_, inner: string) => inner.trim())
+    .replace(/\$([^$\n]{1,200}?)\$/g, (full, inner: string) => {
+      const trimmed = inner.trim();
+      // Pertahankan jika hanya nominal mata uang murni seperti $50 atau $12.50
+      if (/^\d+(?:[.,]\d+)?$/.test(trimmed)) {
+        return full;
+      }
+      return trimmed;
+    });
+}
+
 /**
- * Mengonversi notasi ketikan seperti x^2, H_2O, <=, >=, !=, ->, <->, \sqrt, \pi
- * menjadi simbol matematika/sains Unicode baku agar tampil rapi di aplikasi, PDF, Word, dan Excel.
+ * Mengonversi notasi ketikan maupun sintaks LaTeX ($, $$, \frac, \sqrt, \sum, ^, _, <=, >=, !=, ->, <->)
+ * menjadi teks biasa dan simbol matematika/sains Unicode baku agar tampil rapi di aplikasi, PDF, Word, dan Excel.
  */
 export function convertAsciiMathToUnicode(text: string): string {
-  return text
-    .replace(/\\sqrt/g, '√')
-    .replace(/\\pi/g, 'π')
-    .replace(/\\theta/g, 'θ')
-    .replace(/\\alpha/g, 'α')
-    .replace(/\\beta/g, 'β')
-    .replace(/\\gamma/g, 'γ')
-    .replace(/\\delta/g, 'δ')
-    .replace(/\\Delta/g, 'Δ')
-    .replace(/\\lambda/g, 'λ')
-    .replace(/\\mu/g, 'μ')
-    .replace(/\\rho/g, 'ρ')
-    .replace(/\\sigma/g, 'σ')
-    .replace(/\\Sigma|\\sum/g, '∑')
-    .replace(/\\prod/g, '∏')
-    .replace(/\\int/g, '∫')
-    .replace(/\\partial/g, '∂')
-    .replace(/\\nabla/g, '∇')
-    .replace(/\\infty|\\inf/g, '∞')
-    .replace(/\\times/g, '×')
-    .replace(/\\cdot/g, '·')
-    .replace(/\\div/g, '÷')
-    .replace(/\\pm/g, '±')
-    .replace(/\\neq/g, '≠')
-    .replace(/\\leq/g, '≤')
-    .replace(/\\geq/g, '≥')
-    .replace(/\\approx/g, '≈')
+  if (!text) return '';
+  let out = stripLatexMathDelimiters(String(text));
+
+  // Hapus wrapper teks LaTeX sebelum parsing pecahan & akar
+  out = out
+    .replace(/\\(?:text|mathrm|mathbf|mathit|operatorname)\{([^{}]+)\}/g, '$1')
+    .replace(/\\overline\{([^{}]+)\}/g, '$1\u0304')
+    .replace(/\\bar\{([^{}]+)\}/g, '$1\u0304')
+    .replace(/\\left\b|\\right\b/g, '')
+    .replace(/\\(?:quad|qquad|,|;|:|!)/g, ' ');
+
+  // Pecahan & akar bertingkat
+  out = replaceLatexFractions(out);
+  out = replaceLatexRoots(out);
+
+  // Penjumlahan, integral, limit berbatas
+  out = out
+    .replace(/\\sum_\{([^{}]+)\}\^\{([^{}]+)\}/g, 'Σ ($1 → $2) ')
+    .replace(/\\int_\{([^{}]+)\}\^\{([^{}]+)\}/g, '∫ ($1 → $2) ')
+    .replace(/\\lim_\{([^{}]+)\}/g, (_, cond: string) => `lim (${cond.replace(/\\to|\\rightarrow/g, '→')}) `)
+    .replace(/\^\\circ|\^\{\\circ\}/g, '°');
+
+  // Simbol Yunani, operator matematika, fisika, kimia, logika & himpunan
+  out = out
+    .replace(/\\pi\b/g, 'π')
+    .replace(/\\theta\b/g, 'θ')
+    .replace(/\\alpha\b/g, 'α')
+    .replace(/\\beta\b/g, 'β')
+    .replace(/\\gamma\b/g, 'γ')
+    .replace(/\\delta\b/g, 'δ')
+    .replace(/\\Delta\b/g, 'Δ')
+    .replace(/\\varepsilon\b|\\epsilon\b/g, 'ε')
+    .replace(/\\eta\b/g, 'η')
+    .replace(/\\lambda\b/g, 'λ')
+    .replace(/\\mu\b/g, 'μ')
+    .replace(/\\rho\b/g, 'ρ')
+    .replace(/\\sigma\b/g, 'σ')
+    .replace(/\\tau\b/g, 'τ')
+    .replace(/\\Phi\b/g, 'Φ')
+    .replace(/\\phi\b/g, 'φ')
+    .replace(/\\Sigma\b|\\sum\b/g, 'Σ')
+    .replace(/\\prod\b/g, '∏')
+    .replace(/\\int\b/g, '∫')
+    .replace(/\\partial\b/g, '∂')
+    .replace(/\\nabla\b/g, '∇')
+    .replace(/\\infty\b|\\inf\b/g, '∞')
+    .replace(/\\times\b/g, '×')
+    .replace(/\\cdot\b/g, '·')
+    .replace(/\\div\b/g, '÷')
+    .replace(/\\pm\b/g, '±')
+    .replace(/\\mp\b/g, '∓')
+    .replace(/\\neq\b|\\ne\b/g, '≠')
+    .replace(/\\leq\b|\\le\b/g, '≤')
+    .replace(/\\geq\b|\\ge\b/g, '≥')
+    .replace(/\\approx\b/g, '≈')
+    .replace(/\\equiv\b/g, '≡')
     .replace(/\\in\b/g, '∈')
     .replace(/\\notin\b/g, '∉')
-    .replace(/\\subset/g, '⊂')
-    .replace(/\\cup/g, '∪')
-    .replace(/\\cap/g, '∩')
-    .replace(/\\forall/g, '∀')
-    .replace(/\\exists/g, '∃')
-    .replace(/\\neg/g, '¬')
-    .replace(/\\land/g, '∧')
-    .replace(/\\lor/g, '∨')
-    .replace(/\\angle/g, '∠')
-    .replace(/\\triangle/g, '△')
-    .replace(/\\perp/g, '⊥')
-    .replace(/\\parallel/g, '∥')
-    .replace(/\\deg/g, '°')
-    .replace(/\\Omega/g, 'Ω')
-    .replace(/\\omega/g, 'ω')
-    .replace(/\\rightleftharpoons/g, '⇌')
-    .replace(/\\Rightarrow/g, '⇒')
-    .replace(/\\Leftrightarrow/g, '⇔')
-    .replace(/\\rightarrow/g, '→')
+    .replace(/\\subseteq\b/g, '⊆')
+    .replace(/\\subset\b/g, '⊂')
+    .replace(/\\cup\b/g, '∪')
+    .replace(/\\cap\b/g, '∩')
+    .replace(/\\emptyset\b/g, '∅')
+    .replace(/\\forall\b/g, '∀')
+    .replace(/\\exists\b/g, '∃')
+    .replace(/\\neg\b|\\lnot\b/g, '¬')
+    .replace(/\\land\b/g, '∧')
+    .replace(/\\lor\b/g, '∨')
+    .replace(/\\angle\b/g, '∠')
+    .replace(/\\triangle\b/g, '△')
+    .replace(/\\perp\b/g, '⊥')
+    .replace(/\\parallel\b/g, '∥')
+    .replace(/\\deg\b|\\circ\b/g, '°')
+    .replace(/\\Omega\b/g, 'Ω')
+    .replace(/\\omega\b/g, 'ω')
+    .replace(/\\rightleftharpoons\b/g, '⇌')
+    .replace(/\\Rightarrow\b|\\implies\b/g, '⇒')
+    .replace(/\\Leftrightarrow\b|\\iff\b/g, '⇔')
+    .replace(/\\rightarrow\b|\\to\b/g, '→')
+    .replace(/\\leftarrow\b/g, '←')
+    .replace(/\\therefore\b/g, '∴')
+    .replace(/\\because\b/g, '∵')
     .replace(/<->/g, '⇌')
     .replace(/<=>/g, '⇔')
     .replace(/=>/g, '⇒')
@@ -361,19 +517,19 @@ export function convertAsciiMathToUnicode(text: string): string {
     .replace(/!=/g, '≠')
     .replace(/~=/g, '≈')
     .replace(/\+-/g, '±')
-    .replace(/\^\{([0-9nxy+\-=()]+)\}/g, (_, chars: string) =>
+    .replace(/\^\{([0-9inxy+\-−=()]+)\}/g, (_, chars: string) =>
       chars
         .split('')
         .map((c) => SUPERSCRIPT_MAP[c] ?? c)
         .join('')
     )
-    .replace(/\^([0-9nxy+\-]+)/g, (_, chars: string) =>
+    .replace(/\^([0-9nxy+\-−]+)/g, (_, chars: string) =>
       chars
         .split('')
         .map((c) => SUPERSCRIPT_MAP[c] ?? c)
         .join('')
     )
-    .replace(/_\{([0-9nijk+\-]+)\}/g, (_, chars: string) =>
+    .replace(/_\{([0-9aeijkmnoprstuvx+\-−]+)\}/g, (_, chars: string) =>
       chars
         .split('')
         .map((c) => SUBSCRIPT_MAP[c] ?? c)
@@ -384,5 +540,9 @@ export function convertAsciiMathToUnicode(text: string): string {
         .split('')
         .map((c) => SUBSCRIPT_MAP[c] ?? c)
         .join('')
-    );
+    )
+    .replace(/[ \t]{2,}/g, ' ');
+
+  return out;
 }
+

@@ -1,0 +1,301 @@
+import {
+  ExamMetadata,
+  GeneratedQuestionAiResponse,
+  QuestionItem,
+} from '../types/exam';
+import {
+  sanitizeSvgMarkup,
+  svgStringToDataUrl,
+} from './imageHelpers';
+import { convertAsciiMathToUnicode } from './mathSymbols';
+
+export function indicatorRequiresImage(
+  indikator?: string,
+  rumusan?: string
+): boolean {
+  const combined = `${indikator || ''} ${rumusan || ''}`;
+  return /\b(gambar|diagram|grafik|tabel|peta|skema|rangkaian|ilustrasi|kurva|bagan|perhatikan gambar)\b/i.test(
+    combined
+  );
+}
+
+function parseAiOptionsToOpsiPg(
+  opsi: string[],
+  fallbackOpsi: QuestionItem['opsiPg'],
+  useOptionE: boolean
+): QuestionItem['opsiPg'] {
+  const result: QuestionItem['opsiPg'] = {
+    A: fallbackOpsi.A || '',
+    B: fallbackOpsi.B || '',
+    C: fallbackOpsi.C || '',
+    D: fallbackOpsi.D || '',
+    E: fallbackOpsi.E || '',
+  };
+
+  const keys: ('A' | 'B' | 'C' | 'D' | 'E')[] = ['A', 'B', 'C', 'D', 'E'];
+  opsi.forEach((rawOpt, idx) => {
+    const trimmed = convertAsciiMathToUnicode(String(rawOpt || '').trim());
+    if (!trimmed) return;
+    const explicitMatch = trimmed.match(/^([A-E])\s*[.):-]\s*([\s\S]+)$/i);
+    if (explicitMatch) {
+      const k = explicitMatch[1].toUpperCase() as 'A' | 'B' | 'C' | 'D' | 'E';
+      result[k] = explicitMatch[2].trim();
+    } else if (keys[idx]) {
+      result[keys[idx]] = trimmed;
+    }
+  });
+
+  if (!useOptionE) {
+    result.E = '';
+  }
+  return result;
+}
+
+function extractPgKeyLetter(kunciRaw: string): 'A' | 'B' | 'C' | 'D' | 'E' {
+  const m = String(kunciRaw || '')
+    .trim()
+    .toUpperCase()
+    .match(/\b([A-E])\b/);
+  return (m?.[1] as 'A' | 'B' | 'C' | 'D' | 'E') || 'A';
+}
+
+export async function callGeminiImageEndpoint(params: {
+  deskripsi_gambar: string;
+  soal?: string;
+  mataPelajaran?: string;
+  indikator?: string;
+  variationHint?: string;
+}): Promise<string> {
+  const res = await fetch('/api/gemini/generate-image', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || 'Gagal membuat gambar dengan Gemini.');
+  }
+  if (!data?.imageUrl) {
+    throw new Error('Server tidak mengembalikan URL gambar.');
+  }
+  return data.imageUrl as string;
+}
+
+export async function generateAiQuestionWithVisual(
+  question: QuestionItem,
+  metadata: ExamMetadata,
+  options?: {
+    forceImage?: boolean;
+    preferredVisualType?: 'ai' | 'svg';
+  }
+): Promise<{
+  patch: Partial<QuestionItem>;
+  aiResponse: GeneratedQuestionAiResponse;
+}> {
+  const res = await fetch('/api/gemini/generate-question', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      mataPelajaran: metadata.mataPelajaran,
+      kelas: metadata.kelas,
+      fase: metadata.fase,
+      materi: question.materi,
+      namaBab: question.namaBab,
+      tujuanPembelajaran: question.tujuanPembelajaran,
+      indikator: question.indikator,
+      levelKognitif: question.levelKognitif,
+      tingkatanSoal: question.tingkatanSoal,
+      type: question.type,
+      useOptionE: question.useOptionE,
+      forceImage: Boolean(options?.forceImage),
+      preferredVisualType: options?.preferredVisualType,
+    }),
+  });
+
+  const data = (await res.json()) as GeneratedQuestionAiResponse & {
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(data?.error || 'Gagal membuat soal otomatis dengan Gemini.');
+  }
+
+  const cleanSoal = convertAsciiMathToUnicode(data.soal || '') || question.rumusanSoal;
+  const cleanKunci = convertAsciiMathToUnicode(data.kunci || '');
+  const cleanPembahasan = convertAsciiMathToUnicode(data.pembahasan || '');
+
+  const patch: Partial<QuestionItem> = {
+    rumusanSoal: cleanSoal,
+    butuhGambar: Boolean(data.butuh_gambar),
+    jenisGambar: data.jenis_gambar === 'svg' ? 'svg' : 'ai',
+    deskripsiGambar: data.deskripsi_gambar || '',
+    isAutoDraft: false,
+    ...(cleanPembahasan ? { pembahasan: cleanPembahasan } : {}),
+  };
+
+  if (question.type === 'PG' && Array.isArray(data.opsi) && data.opsi.length > 0) {
+    patch.opsiPg = parseAiOptionsToOpsiPg(
+      data.opsi,
+      question.opsiPg,
+      question.useOptionE
+    );
+    patch.kunciPg = extractPgKeyLetter(cleanKunci);
+  } else if (question.type === 'JAWABAN_SINGKAT' && cleanKunci) {
+    patch.kunciSingkat = cleanKunci;
+  } else if (question.type === 'ESAY' && cleanKunci) {
+    patch.kunciEsai = cleanKunci;
+  }
+
+  if (data.butuh_gambar) {
+    patch.gambarPosisi = 'atas';
+    if (data.jenis_gambar === 'svg' && data.kode_svg) {
+      const cleanSvg = sanitizeSvgMarkup(data.kode_svg);
+      patch.kodeSvg = cleanSvg;
+      patch.gambarUrl = svgStringToDataUrl(cleanSvg);
+      patch.gambarKeterangan =
+        data.deskripsi_gambar || `Diagram/Grafik soal nomor ${question.nomor}`;
+    } else if (data.jenis_gambar === 'ai') {
+      const desc =
+        data.deskripsi_gambar ||
+        `Ilustrasi buku pelajaran untuk soal ${metadata.mataPelajaran}: ${cleanSoal}`;
+      const imageUrl = await callGeminiImageEndpoint({
+        deskripsi_gambar: desc,
+        soal: cleanSoal,
+        mataPelajaran: metadata.mataPelajaran,
+        indikator: question.indikator,
+      });
+      patch.kodeSvg = '';
+      patch.gambarUrl = imageUrl;
+      patch.gambarKeterangan = `Ilustrasi stimulus soal nomor ${question.nomor}`;
+    }
+  } else {
+    patch.butuhGambar = false;
+    patch.kodeSvg = '';
+    patch.gambarUrl = '';
+    patch.gambarKeterangan = '';
+  }
+
+  return { patch, aiResponse: data };
+}
+
+export async function regenerateQuestionImage(
+  question: QuestionItem,
+  metadata: ExamMetadata
+): Promise<Partial<QuestionItem>> {
+  const isCurrentlySvg =
+    question.jenisGambar === 'svg' ||
+    (Boolean(question.kodeSvg) && question.jenisGambar !== 'ai');
+
+  // Jika SVG, minta model menyusun ulang SVG yang akurat & konsisten dengan soal & kunci
+  if (isCurrentlySvg) {
+    const planRes = await fetch('/api/gemini/regenerate-visual', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mataPelajaran: metadata.mataPelajaran,
+        materi: question.materi,
+        indikator: question.indikator,
+        soal: question.rumusanSoal,
+        kunci:
+          question.type === 'PG'
+            ? `${question.kunciPg}. ${question.opsiPg[question.kunciPg]}`
+            : question.kunciSingkat || question.kunciEsai,
+        jenis_gambar: 'svg',
+        deskripsi_gambar: question.deskripsiGambar,
+      }),
+    });
+    const planData = await planRes.json();
+    if (!planRes.ok) {
+      throw new Error(planData?.error || 'Gagal membuat ulang diagram SVG.');
+    }
+    if (planData.kode_svg) {
+      const cleanSvg = sanitizeSvgMarkup(convertAsciiMathToUnicode(planData.kode_svg));
+      return {
+        butuhGambar: true,
+        jenisGambar: 'svg',
+        deskripsiGambar:
+          convertAsciiMathToUnicode(planData.deskripsi_gambar || '') ||
+          question.deskripsiGambar,
+        kodeSvg: cleanSvg,
+        gambarUrl: svgStringToDataUrl(cleanSvg),
+        gambarPosisi: question.gambarPosisi || 'atas',
+        gambarKeterangan:
+          question.gambarKeterangan || `Diagram/Grafik soal nomor ${question.nomor}`,
+      };
+    }
+  }
+
+  // Jika AI sudah punya deskripsiGambar, langsung panggil gemini-2.5-flash-image
+  if (question.jenisGambar === 'ai' && question.deskripsiGambar?.trim()) {
+    const imageUrl = await callGeminiImageEndpoint({
+      deskripsi_gambar: question.deskripsiGambar,
+      soal: question.rumusanSoal,
+      mataPelajaran: metadata.mataPelajaran,
+      indikator: question.indikator,
+      variationHint: `Buat versi visual baru yang lebih rapi dan jelas (${Date.now() % 1000}).`,
+    });
+    return {
+      butuhGambar: true,
+      jenisGambar: 'ai',
+      kodeSvg: '',
+      gambarUrl: imageUrl,
+      gambarPosisi: question.gambarPosisi || 'atas',
+      gambarKeterangan:
+        question.gambarKeterangan || `Ilustrasi stimulus soal nomor ${question.nomor}`,
+    };
+  }
+
+  // Jika belum punya rencana visual (misal dari gambar manual atau belum ada gambar), rencanakan visual (svg atau ai) lalu render
+  const planRes = await fetch('/api/gemini/regenerate-visual', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      mataPelajaran: metadata.mataPelajaran,
+      materi: question.materi,
+      indikator: question.indikator,
+      soal: question.rumusanSoal,
+      kunci:
+        question.type === 'PG'
+          ? `${question.kunciPg}. ${question.opsiPg[question.kunciPg]}`
+          : question.kunciSingkat || question.kunciEsai,
+    }),
+  });
+  const planData = await planRes.json();
+  if (!planRes.ok) {
+    throw new Error(planData?.error || 'Gagal merencanakan gambar soal.');
+  }
+
+  if (planData.jenis_gambar === 'svg' && planData.kode_svg) {
+    const cleanSvg = sanitizeSvgMarkup(convertAsciiMathToUnicode(planData.kode_svg));
+    return {
+      butuhGambar: true,
+      jenisGambar: 'svg',
+      deskripsiGambar: convertAsciiMathToUnicode(planData.deskripsi_gambar || ''),
+      kodeSvg: cleanSvg,
+      gambarUrl: svgStringToDataUrl(cleanSvg),
+      gambarPosisi: question.gambarPosisi || 'atas',
+      gambarKeterangan:
+        question.gambarKeterangan || `Diagram/Grafik soal nomor ${question.nomor}`,
+    };
+  }
+
+  const desc =
+    convertAsciiMathToUnicode(planData.deskripsi_gambar || '') ||
+    `Ilustrasi buku pelajaran untuk soal ${metadata.mataPelajaran}: ${question.rumusanSoal}`;
+  const imageUrl = await callGeminiImageEndpoint({
+    deskripsi_gambar: desc,
+    soal: question.rumusanSoal,
+    mataPelajaran: metadata.mataPelajaran,
+    indikator: question.indikator,
+  });
+
+  return {
+    butuhGambar: true,
+    jenisGambar: 'ai',
+    deskripsiGambar: desc,
+    kodeSvg: '',
+    gambarUrl: imageUrl,
+    gambarPosisi: question.gambarPosisi || 'atas',
+    gambarKeterangan:
+      question.gambarKeterangan || `Ilustrasi stimulus soal nomor ${question.nomor}`,
+  };
+}

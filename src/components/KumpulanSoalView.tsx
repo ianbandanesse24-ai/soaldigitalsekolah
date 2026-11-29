@@ -1,14 +1,19 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Eye,
   EyeOff,
   FileDown,
   FileSpreadsheet,
   FileText,
+  ImagePlus,
+  Loader2,
   Printer,
+  RefreshCw,
   RotateCcw,
   Settings2,
   Shuffle,
+  Sparkles,
+  Trash2,
 } from 'lucide-react';
 import {
   ExamMetadata,
@@ -21,6 +26,16 @@ import {
   tierFromCognitiveLevel,
 } from '../data/defaultExamData';
 import {
+  generateAiQuestionWithVisual,
+  indicatorRequiresImage,
+  regenerateQuestionImage,
+} from '../utils/aiQuestionGenerator';
+import {
+  readAndCompressImageFile,
+  resolveQuestionImageForExport,
+  sanitizeSvgMarkup,
+} from '../utils/imageHelpers';
+import {
   buildDocumentSignatureHtml,
   downloadKumpulanSoalExcel,
   downloadKumpulanSoalPdf,
@@ -30,6 +45,7 @@ import {
   resolveQuestionFieldValue,
 } from '../utils/exportHelpers';
 import { DocumentSignatureBlock } from './DocumentSignatureBlock';
+import { QuestionVisualDisplay } from './QuestionVisualDisplay';
 
 interface KumpulanSoalViewProps {
   metadata: ExamMetadata;
@@ -84,7 +100,95 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
   const [showTierLabel, setShowTierLabel] = useState(true);
   const [showKopEditor, setShowKopEditor] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isExportingWord, setIsExportingWord] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [generatingQuestionIds, setGeneratingQuestionIds] = useState<
+    Record<string, boolean>
+  >({});
+  const [generatingImageIds, setGeneratingImageIds] = useState<
+    Record<string, boolean>
+  >({});
+  const [uploadTargetId, setUploadTargetId] = useState<string | null>(null);
+  const manualUploadRef = useRef<HTMLInputElement>(null);
+
+  const updateSingleQuestion = (id: string, patch: Partial<QuestionItem>) => {
+    onUpdateQuestions(
+      questions.map((item) => (item.id === id ? { ...item, ...patch } : item))
+    );
+  };
+
+  const handleGenerateAiQuestion = async (q: QuestionItem) => {
+    setExportError(null);
+    setGeneratingQuestionIds((prev) => ({ ...prev, [q.id]: true }));
+    try {
+      const { patch } = await generateAiQuestionWithVisual(q, metadata);
+      updateSingleQuestion(q.id, patch);
+    } catch (err) {
+      setExportError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal membuat soal & gambar otomatis dengan Gemini.'
+      );
+    } finally {
+      setGeneratingQuestionIds((prev) => ({ ...prev, [q.id]: false }));
+    }
+  };
+
+  const handleRegenerateImage = async (q: QuestionItem) => {
+    setExportError(null);
+    setGeneratingImageIds((prev) => ({ ...prev, [q.id]: true }));
+    try {
+      const patch = await regenerateQuestionImage(q, metadata);
+      updateSingleQuestion(q.id, patch);
+    } catch (err) {
+      setExportError(
+        err instanceof Error ? err.message : 'Gagal membuat ulang gambar soal.'
+      );
+    } finally {
+      setGeneratingImageIds((prev) => ({ ...prev, [q.id]: false }));
+    }
+  };
+
+  const handleDeleteImage = (q: QuestionItem) => {
+    setExportError(null);
+    updateSingleQuestion(q.id, {
+      butuhGambar: false,
+      jenisGambar: undefined,
+      deskripsiGambar: '',
+      kodeSvg: '',
+      gambarUrl: '',
+      gambarKeterangan: '',
+    });
+  };
+
+  const handleManualUploadFile = async (file: File) => {
+    if (!uploadTargetId) return;
+    const target = questions.find((item) => item.id === uploadTargetId);
+    setUploadTargetId(null);
+    if (!target) return;
+
+    setExportError(null);
+    setGeneratingImageIds((prev) => ({ ...prev, [target.id]: true }));
+    try {
+      const dataUrl = await readAndCompressImageFile(file);
+      updateSingleQuestion(target.id, {
+        butuhGambar: true,
+        jenisGambar: 'manual',
+        kodeSvg: '',
+        gambarUrl: dataUrl,
+        gambarPosisi: target.gambarPosisi || 'atas',
+        gambarKeterangan:
+          target.gambarKeterangan?.trim() ||
+          `Gambar stimulus soal no. ${target.nomor}`,
+      });
+    } catch (err) {
+      setExportError(
+        err instanceof Error ? err.message : 'Gagal mengunggah gambar manual.'
+      );
+    } finally {
+      setGeneratingImageIds((prev) => ({ ...prev, [target.id]: false }));
+    }
+  };
 
   const visibleQuestions = useMemo(() => {
     if (filterType === 'ALL') return questions;
@@ -146,15 +250,36 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
     }
   };
 
-  const renderQuestionHtmlForWord = (q: QuestionItem, displayNo: number) => {
+  const renderQuestionHtmlForWord = async (
+    q: QuestionItem,
+    displayNo: number
+  ): Promise<string> => {
     const tier = q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif);
     const tierTag = showTierLabel ? `[${tier}] ` : '';
+    const resolvedImgSrc = await resolveQuestionImageForExport(q);
+    const imageHtml = resolvedImgSrc
+      ? `<div style="margin:6pt 0; text-align:center;">
+          <img src="${resolvedImgSrc}" alt="Gambar Soal ${displayNo}" style="max-width:360px; max-height:210px; height:auto; display:block; margin:0 auto;" />
+          ${
+            q.gambarKeterangan?.trim()
+              ? `<div style="margin-top:3pt; font-size:10pt; font-style:italic; color:#475569;">${escapeHtml(
+                  q.gambarKeterangan.trim()
+                )}</div>`
+              : ''
+          }
+        </div>`
+      : '';
+
+    const imgTop = q.gambarPosisi !== 'bawah' ? imageHtml : '';
+    const imgBottom = q.gambarPosisi === 'bawah' ? imageHtml : '';
 
     if (q.type === 'PG') {
       const keys = (['A', 'B', 'C', 'D', ...(q.useOptionE ? ['E'] : [])] as const);
       return `
         <div style="margin-bottom:10pt;">
+          ${imgTop}
           <div><strong>${displayNo}.</strong> ${tierTag}${escapeHtml(q.rumusanSoal)}</div>
+          ${imgBottom}
           <div style="margin-left:18pt; margin-top:4pt;">
             ${keys
               .map(
@@ -172,7 +297,9 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
     if (q.type === 'JAWABAN_SINGKAT') {
       return `
         <div style="margin-bottom:10pt;">
+          ${imgTop}
           <div><strong>${displayNo}.</strong> ${tierTag}${escapeHtml(q.rumusanSoal)}</div>
+          ${imgBottom}
           <div style="margin-left:18pt; margin-top:4pt;">Jawaban: ............................................................</div>
         </div>
       `;
@@ -192,9 +319,11 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
         .join('');
       return `
         <div style="margin-bottom:12pt;">
+          ${imgTop}
           <div style="margin-bottom:4pt;"><strong>${displayNo}.</strong> ${tierTag}${escapeHtml(
         q.rumusanSoal
       )}</div>
+          ${imgBottom}
           <table>
             <thead><tr><th>Pernyataan</th><th>Jodoh</th><th>Pilihan Jawaban</th></tr></thead>
             <tbody>${rows}</tbody>
@@ -205,120 +334,145 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
 
     return `
       <div style="margin-bottom:12pt;">
+        ${imgTop}
         <div><strong>${displayNo}.</strong> ${tierTag}${escapeHtml(q.rumusanSoal)}</div>
+        ${imgBottom}
         <div style="height:42pt; border-bottom:1px dotted #94a3b8; margin-left:18pt;"></div>
       </div>
     `;
   };
 
-  const handleExportWord = () => {
-    let contentHtml = '';
-    if (groupByType) {
-      let runningNo = 1;
-      for (const sec of SECTION_META) {
-        const items = visibleQuestions.filter((q) => q.type === sec.type);
-        if (items.length === 0) continue;
-        contentHtml += `<h3 style="margin-top:12pt;">BAGIAN ${sec.roman}. ${sec.title}</h3>`;
-        contentHtml += `<p style="font-style:italic; margin-bottom:8pt;">${escapeHtml(
-          sec.instruction
-        )}</p>`;
-        for (const item of items) {
-          contentHtml += renderQuestionHtmlForWord(item, runningNo++);
+  const handleExportWord = async () => {
+    setExportError(null);
+    setIsExportingWord(true);
+    try {
+      let contentHtml = '';
+      if (groupByType) {
+        let runningNo = 1;
+        for (const sec of SECTION_META) {
+          const items = visibleQuestions.filter((q) => q.type === sec.type);
+          if (items.length === 0) continue;
+          contentHtml += `<h3 style="margin-top:12pt;">BAGIAN ${sec.roman}. ${sec.title}</h3>`;
+          contentHtml += `<p style="font-style:italic; margin-bottom:8pt;">${escapeHtml(
+            sec.instruction
+          )}</p>`;
+          for (const item of items) {
+            contentHtml += await renderQuestionHtmlForWord(item, runningNo++);
+          }
+        }
+      } else {
+        for (let idx = 0; idx < visibleQuestions.length; idx++) {
+          contentHtml += await renderQuestionHtmlForWord(
+            visibleQuestions[idx],
+            idx + 1
+          );
         }
       }
-    } else {
-      visibleQuestions.forEach((item, idx) => {
-        contentHtml += renderQuestionHtmlForWord(item, idx + 1);
-      });
+
+      const answerKeyRows = visibleQuestions
+        .map((q, idx) => {
+          const tier = q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif);
+          const kunci = resolveQuestionFieldValue(q, metadata, {
+            id: 'k',
+            headerLabel: 'Kunci',
+            mappedField: 'kunci',
+          });
+          return `<tr>
+            <td style="text-align:center;">${idx + 1}</td>
+            <td style="text-align:center;">${escapeHtml(tier)}</td>
+            <td>${escapeHtml(SHORT_LABEL_JENIS_SOAL[q.type])}</td>
+            <td>${escapeHtml(kunci)}</td>
+            <td style="text-align:center;">${q.bobot}</td>
+          </tr>`;
+        })
+        .join('');
+
+      const htmlBody = `
+        <div style="text-align:center; border-bottom:2px solid #000; padding-bottom:8pt; margin-bottom:10pt;">
+          <h2 style="margin:0;">${escapeHtml(metadata.namaSekolah.toUpperCase())}</h2>
+          <h3 style="margin:2pt 0;">${escapeHtml(metadata.judulUjian.toUpperCase())}</h3>
+          <div>${escapeHtml(metadata.kurikulum)} · Tahun Ajaran ${escapeHtml(metadata.tahunAjaran)}</div>
+        </div>
+        <table class="no-border" style="margin-bottom:10pt;">
+          <tr>
+            <td style="width:20%;"><strong>Mata Pelajaran</strong></td>
+            <td style="width:30%;">: ${escapeHtml(metadata.mataPelajaran)}</td>
+            <td style="width:20%;"><strong>Alokasi Waktu</strong></td>
+            <td style="width:30%;">: ${escapeHtml(metadata.alokasiWaktu)}</td>
+          </tr>
+          <tr>
+            <td><strong>Kelas / Fase</strong></td>
+            <td>: ${escapeHtml(metadata.kelas)} / ${escapeHtml(metadata.fase)}</td>
+            <td><strong>Jumlah Soal</strong></td>
+            <td>: ${visibleQuestions.length} Butir</td>
+          </tr>
+        </table>
+        ${
+          showStudentHeader
+            ? `<table style="margin-bottom:10pt;">
+                <tr>
+                  <td style="width:50%;">Nama Siswa : ........................................</td>
+                  <td style="width:50%;">No. Peserta / Kelas : ............................</td>
+                </tr>
+              </table>`
+            : ''
+        }
+        <div style="border:1px solid #334155; padding:8pt; margin-bottom:12pt;">
+          <strong>Petunjuk Umum:</strong><br/>
+          ${escapeHtml(metadata.petunjukUmum)}
+        </div>
+        ${contentHtml}
+        ${
+          showAnswerKey
+            ? `<div class="page-break">
+                <h3 style="text-align:center;">KUNCI JAWABAN & PEDOMAN PENSKORAN</h3>
+                <table>
+                  <thead>
+                    <tr>
+                      <th style="width:10%;">No.</th>
+                      <th style="width:14%;">Tingkatan</th>
+                      <th style="width:20%;">Jenis Soal</th>
+                      <th>Kunci Jawaban / Pedoman</th>
+                      <th style="width:12%;">Bobot</th>
+                    </tr>
+                  </thead>
+                  <tbody>${answerKeyRows}</tbody>
+                </table>
+              </div>`
+            : ''
+        }
+        ${buildDocumentSignatureHtml(metadata)}
+      `;
+
+      const safeSubject = metadata.mataPelajaran.replace(/[^a-zA-Z0-9]+/g, '_');
+      downloadWordDocument(
+        `Kumpulan_Soal_${safeSubject}.doc`,
+        `Naskah Soal ${metadata.mataPelajaran}`,
+        htmlBody
+      );
+    } catch (err) {
+      setExportError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal membuat berkas Word Kumpulan Soal.'
+      );
+    } finally {
+      setIsExportingWord(false);
     }
-
-    const answerKeyRows = visibleQuestions
-      .map((q, idx) => {
-        const tier = q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif);
-        const kunci = resolveQuestionFieldValue(q, metadata, {
-          id: 'k',
-          headerLabel: 'Kunci',
-          mappedField: 'kunci',
-        });
-        return `<tr>
-          <td style="text-align:center;">${idx + 1}</td>
-          <td style="text-align:center;">${escapeHtml(tier)}</td>
-          <td>${escapeHtml(SHORT_LABEL_JENIS_SOAL[q.type])}</td>
-          <td>${escapeHtml(kunci)}</td>
-          <td style="text-align:center;">${q.bobot}</td>
-        </tr>`;
-      })
-      .join('');
-
-    const htmlBody = `
-      <div style="text-align:center; border-bottom:2px solid #000; padding-bottom:8pt; margin-bottom:10pt;">
-        <h2 style="margin:0;">${escapeHtml(metadata.namaSekolah.toUpperCase())}</h2>
-        <h3 style="margin:2pt 0;">${escapeHtml(metadata.judulUjian.toUpperCase())}</h3>
-        <div>${escapeHtml(metadata.kurikulum)} · Tahun Ajaran ${escapeHtml(metadata.tahunAjaran)}</div>
-      </div>
-      <table class="no-border" style="margin-bottom:10pt;">
-        <tr>
-          <td style="width:20%;"><strong>Mata Pelajaran</strong></td>
-          <td style="width:30%;">: ${escapeHtml(metadata.mataPelajaran)}</td>
-          <td style="width:20%;"><strong>Alokasi Waktu</strong></td>
-          <td style="width:30%;">: ${escapeHtml(metadata.alokasiWaktu)}</td>
-        </tr>
-        <tr>
-          <td><strong>Kelas / Fase</strong></td>
-          <td>: ${escapeHtml(metadata.kelas)} / ${escapeHtml(metadata.fase)}</td>
-          <td><strong>Jumlah Soal</strong></td>
-          <td>: ${visibleQuestions.length} Butir</td>
-        </tr>
-      </table>
-      ${
-        showStudentHeader
-          ? `<table style="margin-bottom:10pt;">
-              <tr>
-                <td style="width:50%;">Nama Siswa : ........................................</td>
-                <td style="width:50%;">No. Peserta / Kelas : ............................</td>
-              </tr>
-            </table>`
-          : ''
-      }
-      <div style="border:1px solid #334155; padding:8pt; margin-bottom:12pt;">
-        <strong>Petunjuk Umum:</strong><br/>
-        ${escapeHtml(metadata.petunjukUmum)}
-      </div>
-      ${contentHtml}
-      ${
-        showAnswerKey
-          ? `<div class="page-break">
-              <h3 style="text-align:center;">KUNCI JAWABAN & PEDOMAN PENSKORAN</h3>
-              <table>
-                <thead>
-                  <tr>
-                    <th style="width:10%;">No.</th>
-                    <th style="width:14%;">Tingkatan</th>
-                    <th style="width:20%;">Jenis Soal</th>
-                    <th>Kunci Jawaban / Pedoman</th>
-                    <th style="width:12%;">Bobot</th>
-                  </tr>
-                </thead>
-                <tbody>${answerKeyRows}</tbody>
-              </table>
-            </div>`
-          : ''
-      }
-      ${buildDocumentSignatureHtml(metadata)}
-    `;
-
-    const safeSubject = metadata.mataPelajaran.replace(/[^a-zA-Z0-9]+/g, '_');
-    downloadWordDocument(
-      `Kumpulan_Soal_${safeSubject}.doc`,
-      `Naskah Soal ${metadata.mataPelajaran}`,
-      htmlBody
-    );
   };
 
   const renderQuestionBlock = (q: QuestionItem, displayNumber: number) => {
     const rightCol =
       q.type === 'MENJODOHKAN' ? getShuffledRightColumn(q) : [];
     const tier = q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif);
+    const cleanSvg =
+      q.kodeSvg && (q.jenisGambar === 'svg' || !q.gambarUrl)
+        ? sanitizeSvgMarkup(q.kodeSvg)
+        : '';
+    const hasVisual = Boolean(cleanSvg || q.gambarUrl);
+    const isImgBusy = Boolean(generatingImageIds[q.id]);
+    const isAiBusy = Boolean(generatingQuestionIds[q.id]);
+    const shouldSuggestImage = indicatorRequiresImage(q.indikator, q.rumusanSoal);
 
     return (
       <div
@@ -330,13 +484,14 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
             {displayNumber}.
           </span>
           <div className="min-w-0 flex-1 space-y-2.5">
-            {q.gambarUrl && q.gambarPosisi !== 'bawah' && (
-              <div className="my-2 max-w-sm rounded-lg border border-slate-200 bg-white p-2">
-                <img src={q.gambarUrl} alt={q.gambarKeterangan || `Gambar soal ${displayNumber}`} className="max-h-48 w-auto rounded object-contain mx-auto" />
-                {q.gambarKeterangan && (
-                  <p className="mt-1 text-center text-xs text-slate-500 italic">{q.gambarKeterangan}</p>
-                )}
-              </div>
+            {hasVisual && q.gambarPosisi !== 'bawah' && (
+              <QuestionVisualDisplay
+                questionNumber={displayNumber}
+                gambarUrl={q.gambarUrl}
+                kodeSvg={q.kodeSvg}
+                jenisGambar={q.jenisGambar}
+                gambarKeterangan={q.gambarKeterangan}
+              />
             )}
 
             <p className="whitespace-pre-line leading-relaxed">
@@ -348,13 +503,87 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
               {q.rumusanSoal}
             </p>
 
-            {q.gambarUrl && q.gambarPosisi === 'bawah' && (
-              <div className="my-2 max-w-sm rounded-lg border border-slate-200 bg-white p-2">
-                <img src={q.gambarUrl} alt={q.gambarKeterangan || `Gambar soal ${displayNumber}`} className="max-h-48 w-auto rounded object-contain mx-auto" />
-                {q.gambarKeterangan && (
-                  <p className="mt-1 text-center text-xs text-slate-500 italic">{q.gambarKeterangan}</p>
-                )}
+            {hasVisual && q.gambarPosisi === 'bawah' && (
+              <QuestionVisualDisplay
+                questionNumber={displayNumber}
+                gambarUrl={q.gambarUrl}
+                kodeSvg={q.kodeSvg}
+                jenisGambar={q.jenisGambar}
+                gambarKeterangan={q.gambarKeterangan}
+              />
+            )}
+
+            {hasVisual ? (
+              <div className="no-print flex flex-wrap items-center gap-1.5 pt-0.5">
+                <button
+                  type="button"
+                  disabled={isImgBusy || isAiBusy}
+                  onClick={() => handleRegenerateImage(q)}
+                  className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                >
+                  {isImgBusy ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3 w-3" />
+                  )}
+                  {isImgBusy ? 'Membuat ulang...' : 'Buat ulang gambar'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isImgBusy || isAiBusy}
+                  onClick={() => {
+                    setUploadTargetId(q.id);
+                    manualUploadRef.current?.click();
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                >
+                  <ImagePlus className="h-3 w-3 text-blue-700" />
+                  Upload gambar sendiri
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isImgBusy || isAiBusy}
+                  onClick={() => handleDeleteImage(q)}
+                  className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-white px-2.5 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Hapus gambar
+                </button>
               </div>
+            ) : (
+              shouldSuggestImage && (
+                <div className="no-print flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <button
+                    type="button"
+                    disabled={isImgBusy || isAiBusy}
+                    onClick={() => handleGenerateAiQuestion(q)}
+                    className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                  >
+                    {isAiBusy ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3 w-3" />
+                    )}
+                    {isAiBusy
+                      ? 'Membuat soal & gambar AI...'
+                      : 'Buat Soal & Gambar AI'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isImgBusy || isAiBusy}
+                    onClick={() => {
+                      setUploadTargetId(q.id);
+                      manualUploadRef.current?.click();
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                  >
+                    <ImagePlus className="h-3 w-3 text-blue-700" />
+                    Upload gambar sendiri
+                  </button>
+                </div>
+              )
             )}
 
             {q.type === 'PG' && (
@@ -465,6 +694,17 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
 
   return (
     <div className="space-y-6">
+      <input
+        ref={manualUploadRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void handleManualUploadFile(file);
+          e.target.value = '';
+        }}
+      />
       {/* Toolbar Kumpulan Soal */}
       <section className="no-print rounded-2xl border-t-4 border-t-sky-600 border-x border-b border-slate-200/90 bg-white p-6 shadow-sm space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -494,11 +734,12 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
             </button>
             <button
               type="button"
+              disabled={isExportingWord}
               onClick={handleExportWord}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/80 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 hover:border-blue-300 whitespace-nowrap transition-all shadow-2xs"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/80 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 hover:border-blue-300 disabled:opacity-60 whitespace-nowrap transition-all shadow-2xs"
             >
               <FileText className="h-3.5 w-3.5 text-blue-600" />
-              Download Word
+              {isExportingWord ? 'Menyiapkan Word...' : 'Download Word'}
             </button>
             <button
               type="button"

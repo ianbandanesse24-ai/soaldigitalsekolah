@@ -19,7 +19,10 @@ import {
   generateDefaultTujuanPembelajaran,
   normalizeCustomFieldKey,
 } from './autoFillAcuan';
-import { measureImageForPdf } from './imageHelpers';
+import {
+  measureImageForPdf,
+  resolveQuestionImageForExport,
+} from './imageHelpers';
 
 export function resolveQuestionFieldValue(
   question: QuestionItem,
@@ -117,15 +120,65 @@ export function sanitizePdfText(text: string, allowUnicode = false): string {
   if (allowUnicode) {
     return raw;
   }
+  const subAscii: Record<string, string> = {
+    '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4',
+    '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9',
+    'ₐ': 'a', 'ₑ': 'e', 'ᵢ': 'i', 'ⱼ': 'j', 'ₖ': 'k',
+    'ₘ': 'm', 'ₙ': 'n', 'ₒ': 'o', 'ₚ': 'p', 'ᵣ': 'r',
+    'ₛ': 's', 'ₜ': 't', 'ᵤ': 'u', 'ᵥ': 'v', 'ₓ': 'x',
+    '₊': '+', '₋': '-',
+  };
+  const supAscii: Record<string, string> = {
+    '⁰': '^0', '¹': '^1', '⁴': '^4', '⁵': '^5', '⁶': '^6',
+    '⁷': '^7', '⁸': '^8', '⁹': '^9', 'ⁿ': '^n', 'ˣ': '^x',
+    'ʸ': '^y', 'ⁱ': '^i', '⁺': '^+', '⁻': '^-',
+  };
   return raw
     .replace(/²/g, '^2')
     .replace(/³/g, '^3')
+    .replace(/[⁰¹⁴⁵⁶⁷⁸⁹ⁿˣʸⁱ⁺⁻]/g, (ch) => supAscii[ch] ?? ch)
+    .replace(/[₀₁₂₃₄₅₆₇₈₉ₐₑᵢⱼₖₘₙₒₚᵣₛₜᵤᵥₓ₊₋]/g, (ch) => subAscii[ch] ?? ch)
     .replace(/×/g, 'x')
     .replace(/÷/g, '/')
+    .replace(/∛/g, 'akar3 ')
+    .replace(/∜/g, 'akar4 ')
     .replace(/√/g, 'akar ')
     .replace(/°/g, ' derajat')
+    .replace(/⇌/g, '<->')
+    .replace(/⇒/g, '=>')
+    .replace(/⇔/g, '<=>')
     .replace(/→/g, '->')
-    .replace(/·/g, '-')
+    .replace(/←/g, '<-')
+    .replace(/≤/g, '<=')
+    .replace(/≥/g, '>=')
+    .replace(/≠/g, '!=')
+    .replace(/≈/g, '~')
+    .replace(/∞/g, 'tak hingga')
+    .replace(/π/g, 'pi')
+    .replace(/θ/g, 'theta')
+    .replace(/α/g, 'alpha')
+    .replace(/β/g, 'beta')
+    .replace(/γ/g, 'gamma')
+    .replace(/δ/g, 'delta')
+    .replace(/Δ/g, 'Delta ')
+    .replace(/[Σ∑]/g, 'Sigma ')
+    .replace(/∫/g, 'Integral ')
+    .replace(/∂/g, 'd')
+    .replace(/∇/g, 'nabla')
+    .replace(/μ/g, 'mikro')
+    .replace(/Ω/g, 'Ohm')
+    .replace(/ω/g, 'omega')
+    .replace(/λ/g, 'lambda')
+    .replace(/ρ/g, 'rho')
+    .replace(/σ/g, 'sigma')
+    .replace(/∈/g, ' elemen ')
+    .replace(/∉/g, ' bukan elemen ')
+    .replace(/⊂|⊆/g, ' himpunan bagian ')
+    .replace(/∪/g, ' U ')
+    .replace(/∩/g, ' irisan ')
+    .replace(/∀/g, 'untuk semua ')
+    .replace(/∃/g, 'terdapat ')
+    .replace(/·/g, '.')
     .replace(/[–—]/g, '-');
 }
 
@@ -184,16 +237,16 @@ function getSignatureOfficials(metadata: ExamMetadata) {
 export function buildDocumentSignatureHtml(metadata: ExamMetadata): string {
   const sig = getSignatureOfficials(metadata);
   return `
-    <table class="no-border" style="margin-top:22pt; width:100%; page-break-inside:avoid;">
+    <table class="no-border" style="margin-top:20pt; width:100%; page-break-inside:avoid; font-family:'Times New Roman', Times, serif; font-size:11pt;">
       <tr>
-        <td style="width:50%; vertical-align:top; padding-left:12pt;">
+        <td style="width:50%; vertical-align:top; padding-left:12pt; font-size:11pt;">
           Mengetahui,<br/>
           <strong>Wakasek Kurikulum,</strong><br/><br/><br/><br/>
           <u><strong>${escapeHtml(sig.wakasekNama)}</strong></u>${
     sig.wakasekNip ? `<br/>NIP. ${escapeHtml(sig.wakasekNip)}` : ''
   }
         </td>
-        <td style="width:50%; vertical-align:top; padding-left:16%;">
+        <td style="width:50%; vertical-align:top; padding-left:14%; font-size:11pt;">
           &nbsp;<br/>
           <strong>Ketua Tim Penyusun,</strong><br/><br/><br/><br/>
           <u><strong>${escapeHtml(sig.ketuaNama)}</strong></u>${
@@ -202,7 +255,7 @@ export function buildDocumentSignatureHtml(metadata: ExamMetadata): string {
         </td>
       </tr>
       <tr>
-        <td colspan="2" style="text-align:center; padding-top:18pt; vertical-align:top;">
+        <td colspan="2" style="text-align:center; padding-top:16pt; vertical-align:top; font-size:11pt;">
           Menyetujui,<br/>
           <strong>Kepala Sekolah,</strong><br/><br/><br/><br/>
           <u><strong>${escapeHtml(sig.kepsekNama)}</strong></u>${
@@ -280,59 +333,59 @@ function appendSignatureBlockToPdf(
 ): void {
   const sig = getSignatureOfficials(metadata);
   let y = startY;
-  const neededHeight = 68;
-  if (y + neededHeight > pageHeight - 12) {
+  const neededHeight = 76;
+  if (y + neededHeight > pageHeight - 14) {
     doc.addPage();
     y = 18;
   }
 
   const leftX = margin + 6;
-  const rightX = Math.max(pageWidth / 2 + 12, pageWidth - margin - 64);
+  const rightX = Math.max(pageWidth / 2 + 12, pageWidth - margin - 68);
   const centerX = pageWidth / 2;
 
-  doc.setFontSize(8.5);
+  doc.setFontSize(11);
   doc.setFont(fontName, 'normal');
   doc.text('Mengetahui,', leftX, y);
   doc.setFont(fontName, 'bold');
-  doc.text('Wakasek Kurikulum,', leftX, y + 4.2);
-  doc.text('Ketua Tim Penyusun,', rightX, y + 4.2);
+  doc.text('Wakasek Kurikulum,', leftX, y + 5);
+  doc.text('Ketua Tim Penyusun,', rightX, y + 5);
 
-  const nameY = y + 20;
+  const nameY = y + 23;
   const wakasekText = sanitizePdfText(sig.wakasekNama, unicodeReady);
   const ketuaText = sanitizePdfText(sig.ketuaNama, unicodeReady);
   doc.text(wakasekText, leftX, nameY);
   const wWidth = doc.getTextWidth(wakasekText);
   doc.setLineWidth(0.25);
-  doc.line(leftX, nameY + 0.8, leftX + wWidth, nameY + 0.8);
+  doc.line(leftX, nameY + 0.9, leftX + wWidth, nameY + 0.9);
 
   doc.text(ketuaText, rightX, nameY);
   const kWidth = doc.getTextWidth(ketuaText);
-  doc.line(rightX, nameY + 0.8, rightX + kWidth, nameY + 0.8);
+  doc.line(rightX, nameY + 0.9, rightX + kWidth, nameY + 0.9);
 
   doc.setFont(fontName, 'normal');
   if (sig.wakasekNip) {
-    doc.text(sanitizePdfText(`NIP. ${sig.wakasekNip}`, unicodeReady), leftX, nameY + 4.2);
+    doc.text(sanitizePdfText(`NIP. ${sig.wakasekNip}`, unicodeReady), leftX, nameY + 5);
   }
   if (sig.ketuaNip) {
-    doc.text(sanitizePdfText(`NIP. ${sig.ketuaNip}`, unicodeReady), rightX, nameY + 4.2);
+    doc.text(sanitizePdfText(`NIP. ${sig.ketuaNip}`, unicodeReady), rightX, nameY + 5);
   }
 
   // Baris Bawah Tengah: Menyetujui, Kepala Sekolah
-  const kepsekTopY = nameY + 12;
+  const kepsekTopY = nameY + 14;
   doc.setFont(fontName, 'normal');
   doc.text('Menyetujui,', centerX, kepsekTopY, { align: 'center' });
   doc.setFont(fontName, 'bold');
-  doc.text('Kepala Sekolah,', centerX, kepsekTopY + 4.2, { align: 'center' });
+  doc.text('Kepala Sekolah,', centerX, kepsekTopY + 5, { align: 'center' });
 
-  const kepsekNameY = kepsekTopY + 20;
+  const kepsekNameY = kepsekTopY + 23;
   const kepsekText = sanitizePdfText(sig.kepsekNama, unicodeReady);
   doc.text(kepsekText, centerX, kepsekNameY, { align: 'center' });
   const ksWidth = doc.getTextWidth(kepsekText);
-  doc.line(centerX - ksWidth / 2, kepsekNameY + 0.8, centerX + ksWidth / 2, kepsekNameY + 0.8);
+  doc.line(centerX - ksWidth / 2, kepsekNameY + 0.9, centerX + ksWidth / 2, kepsekNameY + 0.9);
 
   if (sig.kepsekNip) {
     doc.setFont(fontName, 'normal');
-    doc.text(sanitizePdfText(`NIP. ${sig.kepsekNip}`, unicodeReady), centerX, kepsekNameY + 4.2, {
+    doc.text(sanitizePdfText(`NIP. ${sig.kepsekNip}`, unicodeReady), centerX, kepsekNameY + 5, {
       align: 'center',
     });
   }
@@ -388,6 +441,75 @@ export function downloadKisiKisiExcel(
   XLSX.writeFile(wb, `Kisi_Kisi_${getSafeFileSubject(metadata)}.xlsx`);
 }
 
+interface KisiColSpec {
+  widthMm: number;
+  widthPct: number;
+  halign: 'left' | 'center';
+}
+
+function getKisiColumnSpecs(
+  columns: ReferenceColumnDef[],
+  totalWidthMm: number
+): KisiColSpec[] {
+  const fixedMinMm: Record<string, number> = {
+    nomor: 12,
+    bobot: 15,
+    levelKognitif: 17,
+    tingkatanSoal: 21,
+  };
+  const weights: Record<string, number> = {
+    nomor: 8,
+    bobot: 10,
+    levelKognitif: 12,
+    tingkatanSoal: 15,
+    tahunAjaran: 17,
+    alokasiWaktu: 17,
+    type: 22,
+    kelasSemester: 22,
+    materi: 28,
+    sumberBuku: 28,
+    kunci: 26,
+    catatanTelaah: 28,
+    pembahasan: 34,
+    kdCp: 42,
+    tujuanPembelajaran: 44,
+    indikator: 46,
+    rumusanSoal: 46,
+  };
+  const centeredFields = new Set([
+    'nomor',
+    'levelKognitif',
+    'tingkatanSoal',
+    'bobot',
+    'tahunAjaran',
+    'alokasiWaktu',
+  ]);
+
+  const rawMinTotal = columns.reduce(
+    (sum, c) => sum + (fixedMinMm[c.mappedField] || 0),
+    0
+  );
+  const flexTotalWidth = Math.max(40, totalWidthMm - rawMinTotal);
+  const flexWeights = columns.map((c) =>
+    fixedMinMm[c.mappedField] ? 0 : weights[c.mappedField] || 24
+  );
+  const sumFlexWeight =
+    flexWeights.reduce((acc, w) => acc + w, 0) || columns.length || 1;
+
+  return columns.map((c, idx) => {
+    const minMm = fixedMinMm[c.mappedField];
+    const widthMm = minMm
+      ? minMm
+      : (flexWeights[idx] / sumFlexWeight) * flexTotalWidth;
+    const widthPct = (widthMm / totalWidthMm) * 100;
+    return {
+      widthMm: Number(widthMm.toFixed(2)),
+      widthPct: Number(widthPct.toFixed(2)),
+      halign: centeredFields.has(c.mappedField) ? 'center' : 'left',
+    };
+  });
+}
+
 export async function downloadKisiKisiPdf(
   metadata: ExamMetadata,
   questions: QuestionItem[],
@@ -396,66 +518,104 @@ export async function downloadKisiKisiPdf(
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: [330, 215.9] });
   const fontName = await ensurePdfUnicodeFont(doc);
   const unicodeReady = false;
+  const margin = 14;
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const contentWidth = pageWidth - margin * 2;
+  const totalBobot = Math.round(
+    questions.reduce((sum, q) => sum + (Number(q.bobot) || 0), 0)
+  );
 
   doc.setFontSize(13);
   doc.setFont(fontName, 'bold');
-  doc.text('KISI-KISI PENULISAN SOAL', 165, 14, { align: 'center' });
+  doc.text('KISI-KISI PENULISAN SOAL', pageWidth / 2, 14, { align: 'center' });
 
-  doc.setFontSize(9.5);
+  doc.setFontSize(11);
   doc.setFont(fontName, 'normal');
   doc.text(
     sanitizePdfText(`${metadata.judulUjian} - ${metadata.kurikulum}`, unicodeReady),
-    165,
+    pageWidth / 2,
     20,
     { align: 'center' }
   );
 
-  doc.setFontSize(8.5);
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.45);
+  doc.line(margin, 23, pageWidth - margin, 23);
+
+  doc.setFontSize(11);
+  doc.setFont(fontName, 'normal');
+  const leftLabelX = margin;
+  const leftValX = margin + 35;
+  const rightLabelX = pageWidth / 2 + 6;
+  const rightValX = pageWidth / 2 + 39;
+
+  doc.setFont(fontName, 'bold');
+  doc.text('Satuan Pendidikan', leftLabelX, 29);
+  doc.text('Mata Pelajaran', leftLabelX, 34.5);
+  doc.text('Penyusun', leftLabelX, 40);
+  doc.text('Kelas / Fase', rightLabelX, 29);
+  doc.text('Tahun Ajaran', rightLabelX, 34.5);
+  doc.text('Jumlah Soal', rightLabelX, 40);
+
+  doc.setFont(fontName, 'normal');
+  doc.text(sanitizePdfText(`: ${metadata.namaSekolah}`, unicodeReady), leftValX, 29);
+  doc.text(sanitizePdfText(`: ${metadata.mataPelajaran}`, unicodeReady), leftValX, 34.5);
+  doc.text(sanitizePdfText(`: ${metadata.penyusun}`, unicodeReady), leftValX, 40);
   doc.text(
-    sanitizePdfText(`Satuan Pendidikan : ${metadata.namaSekolah}`, unicodeReady),
-    14,
-    28
+    sanitizePdfText(`: ${metadata.kelas} / ${metadata.fase}`, unicodeReady),
+    rightValX,
+    29
   );
+  doc.text(sanitizePdfText(`: ${metadata.tahunAjaran}`, unicodeReady), rightValX, 34.5);
   doc.text(
-    sanitizePdfText(`Mata Pelajaran     : ${metadata.mataPelajaran}`, unicodeReady),
-    14,
-    33
-  );
-  doc.text(
-    sanitizePdfText(`Kelas / Fase       : ${metadata.kelas} / ${metadata.fase}`, unicodeReady),
-    170,
-    28
-  );
-  doc.text(
-    sanitizePdfText(`Jumlah Soal        : ${questions.length} Butir`, unicodeReady),
-    170,
-    33
+    sanitizePdfText(
+      `: ${questions.length} Butir (Total Bobot ${totalBobot})`,
+      unicodeReady
+    ),
+    rightValX,
+    40
   );
 
+  const colSpecs = getKisiColumnSpecs(columns, contentWidth);
+  const columnStyles: Record<
+    number,
+    { cellWidth: number; halign: 'left' | 'center' }
+  > = {};
+  colSpecs.forEach((spec, idx) => {
+    columnStyles[idx] = { cellWidth: spec.widthMm, halign: spec.halign };
+  });
+
   autoTable(doc, {
-    startY: 38,
+    startY: 45,
     head: [columns.map((c) => sanitizePdfText(c.headerLabel, unicodeReady))],
     body: questions.map((q) =>
       columns.map((col) =>
         sanitizePdfText(resolveQuestionFieldValue(q, metadata, col), unicodeReady)
       )
     ),
+    columnStyles,
     styles: {
       font: fontName,
-      fontSize: 10,
-      cellPadding: 2.2,
+      fontSize: 10.5,
+      cellPadding: 2,
       valign: 'top',
-      lineColor: [203, 213, 225],
-      lineWidth: 0.2,
+      textColor: [15, 23, 42],
+      lineColor: [148, 163, 184],
+      lineWidth: 0.25,
     },
     headStyles: {
       font: fontName,
       fillColor: [241, 245, 249],
       textColor: [15, 23, 42],
       fontStyle: 'bold',
-      fontSize: 10,
+      fontSize: 10.5,
     },
-    margin: { left: 14, right: 14 },
+    didParseCell: (data) => {
+      if (data.section === 'head' && colSpecs[data.column.index]) {
+        data.cell.styles.halign = colSpecs[data.column.index].halign;
+      }
+    },
+    margin: { left: margin, right: margin },
   });
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -463,8 +623,8 @@ export async function downloadKisiKisiPdf(
   appendSignatureBlockToPdf(
     doc,
     finalY,
-    14,
-    doc.internal.pageSize.getWidth(),
+    margin,
+    pageWidth,
     doc.internal.pageSize.getHeight(),
     fontName,
     unicodeReady,
@@ -474,9 +634,108 @@ export async function downloadKisiKisiPdf(
   doc.save(`Kisi_Kisi_${getSafeFileSubject(metadata)}.pdf`);
 }
 
+export function downloadKisiKisiWord(
+  metadata: ExamMetadata,
+  questions: QuestionItem[],
+  columns: ReferenceColumnDef[]
+): void {
+  const totalBobot = Math.round(
+    questions.reduce((sum, q) => sum + (Number(q.bobot) || 0), 0)
+  );
+  const colSpecs = getKisiColumnSpecs(columns, 302);
+  const colgroupHtml = colSpecs
+    .map((spec) => `<col style="width:${spec.widthPct}%;" />`)
+    .join('');
+
+  const thead = columns
+    .map(
+      (c, idx) =>
+        `<th style="text-align:${colSpecs[idx].halign};">${escapeHtml(
+          c.headerLabel
+        )}</th>`
+    )
+    .join('');
+
+  const tbody = questions
+    .map((q) => {
+      const tds = columns
+        .map(
+          (col, idx) =>
+            `<td style="text-align:${colSpecs[idx].halign};">${escapeHtml(
+              resolveQuestionFieldValue(q, metadata, col)
+            )}</td>`
+        )
+        .join('');
+      return `<tr>${tds}</tr>`;
+    })
+    .join('');
+
+  const htmlBody = `
+    <div style="text-align:center; margin-bottom:4pt;">
+      <div style="font-size:13pt; font-weight:bold; letter-spacing:0.4pt;">KISI-KISI PENULISAN SOAL</div>
+      <div style="font-size:11pt; margin-top:2pt;">${escapeHtml(
+        `${metadata.judulUjian} - ${metadata.kurikulum}`
+      )}</div>
+    </div>
+    <div class="kop-divider"></div>
+    <table class="no-border" style="margin-bottom:10pt; width:100%;">
+      <tr>
+        <td style="width:16%;"><strong>Satuan Pendidikan</strong></td>
+        <td style="width:34%;">: ${escapeHtml(metadata.namaSekolah)}</td>
+        <td style="width:15%;"><strong>Kelas / Fase</strong></td>
+        <td style="width:35%;">: ${escapeHtml(metadata.kelas)} / ${escapeHtml(
+    metadata.fase
+  )}</td>
+      </tr>
+      <tr>
+        <td><strong>Mata Pelajaran</strong></td>
+        <td>: ${escapeHtml(metadata.mataPelajaran)}</td>
+        <td><strong>Tahun Ajaran</strong></td>
+        <td>: ${escapeHtml(metadata.tahunAjaran)}</td>
+      </tr>
+      <tr>
+        <td><strong>Penyusun</strong></td>
+        <td>: ${escapeHtml(metadata.penyusun)}</td>
+        <td><strong>Jumlah Soal</strong></td>
+        <td>: ${questions.length} Butir (Total Bobot ${totalBobot})</td>
+      </tr>
+    </table>
+    <table class="fixed-table">
+      <colgroup>${colgroupHtml}</colgroup>
+      <thead><tr>${thead}</tr></thead>
+      <tbody>${tbody}</tbody>
+    </table>
+    ${buildDocumentSignatureHtml(metadata)}
+  `;
+
+  downloadWordDocument(
+    `Kisi_Kisi_${getSafeFileSubject(metadata)}.doc`,
+    `Kisi-Kisi ${metadata.mataPelajaran}`,
+    htmlBody,
+    { orientation: 'landscape' }
+  );
+}
+
 // ==========================================
 // 2. KARTU SOAL (PDF, WORD, EXCEL)
 // ==========================================
+
+const KARTU_IDENTITY_DEDUP_FIELDS = new Set<string>([
+  'mataPelajaran',
+  'kurikulum',
+  'kelasSemester',
+  'alokasiWaktu',
+  'penyusun',
+  'type',
+  'rumusanSoal',
+  'kunci',
+  'pembahasan',
+  'catatanTelaah',
+]);
+
+function getKartuSpecFields(fields: ReferenceColumnDef[]): ReferenceColumnDef[] {
+  return fields.filter((f) => !KARTU_IDENTITY_DEDUP_FIELDS.has(f.mappedField));
+}
 
 export function downloadKartuSoalExcel(
   metadata: ExamMetadata,
@@ -497,7 +756,7 @@ export function downloadKartuSoalExcel(
       rows.push([f.headerLabel, resolveQuestionFieldValue(q, metadata, f)]);
     });
     rows.push(['Rumusan Butir Soal', q.rumusanSoal]);
-    if (q.gambarUrl) {
+    if (q.gambarUrl || q.kodeSvg) {
       rows.push([
         'Lampiran Gambar',
         q.gambarKeterangan?.trim()
@@ -544,10 +803,19 @@ export async function downloadKartuSoalPdf(
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [215.9, 330] });
   const fontName = await ensurePdfUnicodeFont(doc);
   const unicodeReady = false;
+  const margin = 14;
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const contentWidth = pageWidth - margin * 2; // 187.9mm
+  const specFields = getKartuSpecFields(fields);
+
+  let lastCardY = 40;
 
   for (let idx = 0; idx < questions.length; idx++) {
     const q = questions[idx];
     if (idx > 0) doc.addPage();
+
+    const tier = q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif);
 
     doc.setFontSize(12);
     doc.setFont(fontName, 'bold');
@@ -556,125 +824,400 @@ export async function downloadKartuSoalPdf(
         `KARTU SOAL NOMOR ${q.nomor} (${SHORT_LABEL_JENIS_SOAL[q.type].toUpperCase()})`,
         unicodeReady
       ),
-      107.95,
+      pageWidth / 2,
       15,
       { align: 'center' }
     );
 
-    doc.setFontSize(9);
+    doc.setFontSize(11);
     doc.setFont(fontName, 'normal');
     doc.text(
-      sanitizePdfText(`${metadata.namaSekolah} - ${metadata.kurikulum}`, unicodeReady),
-      107.95,
+      sanitizePdfText(
+        `${metadata.namaSekolah} - ${metadata.judulUjian} - Tahun Ajaran ${metadata.tahunAjaran}`,
+        unicodeReady
+      ),
+      pageWidth / 2,
       21,
       { align: 'center' }
     );
+
+    doc.setDrawColor(15, 23, 42);
+    doc.setLineWidth(0.45);
+    doc.line(margin, 24, pageWidth - margin, 24);
+
+    // 1. Tabel Identitas (4 kolom)
+    autoTable(doc, {
+      startY: 27,
+      body: [
+        [
+          'Mata Pelajaran',
+          sanitizePdfText(`: ${metadata.mataPelajaran}`, unicodeReady),
+          'Kurikulum',
+          sanitizePdfText(`: ${metadata.kurikulum}`, unicodeReady),
+        ],
+        [
+          'Kelas / Fase',
+          sanitizePdfText(`: ${metadata.kelas} / ${metadata.fase}`, unicodeReady),
+          'Alokasi Waktu',
+          sanitizePdfText(`: ${metadata.alokasiWaktu}`, unicodeReady),
+        ],
+        [
+          'Bentuk Soal',
+          sanitizePdfText(`: ${SHORT_LABEL_JENIS_SOAL[q.type]}`, unicodeReady),
+          'Penyusun',
+          sanitizePdfText(`: ${metadata.penyusun}`, unicodeReady),
+        ],
+      ],
+      columnStyles: {
+        0: { cellWidth: 38, fontStyle: 'bold', fillColor: [248, 250, 252] },
+        1: { cellWidth: 55.9 },
+        2: { cellWidth: 34, fontStyle: 'bold', fillColor: [248, 250, 252] },
+        3: { cellWidth: 60 },
+      },
+      styles: {
+        font: fontName,
+        fontSize: 10.5,
+        cellPadding: 2,
+        textColor: [15, 23, 42],
+        lineColor: [148, 163, 184],
+        lineWidth: 0.25,
+        valign: 'top',
+      },
+      margin: { left: margin, right: margin },
+    });
 
     let rumusanBlock = q.rumusanSoal;
     if (q.type === 'PG') {
       const keys = (['A', 'B', 'C', 'D', ...(q.useOptionE ? ['E'] : [])] as const);
       rumusanBlock +=
-        '\n' +
+        '\n\n' +
         keys
           .map((k) => `${k}. ${q.opsiPg[k as 'A' | 'B' | 'C' | 'D' | 'E']}`)
           .join('\n');
+    } else if (q.type === 'JAWABAN_SINGKAT') {
+      rumusanBlock += '\n\nJawaban: ............................................................';
     } else if (q.type === 'MENJODOHKAN') {
       rumusanBlock +=
-        '\n' +
+        '\n\n' +
         q.pasanganMenjodohkan
-          .map((p, i) => `${i + 1}. ${p.premise}  →  ${p.match}`)
+          .map((p, i) => `${i + 1}. ${p.premise}  ->  ${p.match}`)
           .join('\n');
     }
 
+    // 2. Tabel Spesifikasi & Rumusan Butir Soal
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const afterIdentY = ((doc as any).lastAutoTable?.finalY || 48) + 2.5;
+    const specRows = specFields.map((f) => [
+      sanitizePdfText(f.headerLabel, unicodeReady),
+      sanitizePdfText(resolveQuestionFieldValue(q, metadata, f), unicodeReady),
+    ]);
+
+    autoTable(doc, {
+      startY: afterIdentY,
+      body: [
+        ...specRows,
+        [
+          {
+            content: sanitizePdfText(
+              `RUMUSAN BUTIR SOAL (Nomor ${q.nomor} - Tingkatan ${tier} - Level ${q.levelKognitif} - Bobot ${q.bobot})`,
+              unicodeReady
+            ),
+            colSpan: 2,
+            styles: {
+              fontStyle: 'bold',
+              fillColor: [241, 245, 249],
+              textColor: [15, 23, 42],
+            },
+          },
+        ],
+        [
+          {
+            content: sanitizePdfText(rumusanBlock, unicodeReady),
+            colSpan: 2,
+          },
+        ],
+      ],
+      columnStyles: {
+        0: { cellWidth: 56.4, fontStyle: 'bold', fillColor: [248, 250, 252] },
+        1: { cellWidth: 131.5 },
+      },
+      styles: {
+        font: fontName,
+        fontSize: 10.5,
+        cellPadding: 2.3,
+        textColor: [15, 23, 42],
+        lineColor: [148, 163, 184],
+        lineWidth: 0.25,
+        valign: 'top',
+      },
+      margin: { left: margin, right: margin },
+    });
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let currentY = ((doc as any).lastAutoTable?.finalY || 140);
+
+    // 3. Gambar Stimulus / SVG (jika ada) di antara Rumusan dan Kunci
+    const resolvedCardImg = await resolveQuestionImageForExport(q);
+    if (resolvedCardImg) {
+      const imgPayload = await measureImageForPdf(resolvedCardImg);
+      if (imgPayload) {
+        const maxImgW = Math.min(100, contentWidth - 10);
+        const maxImgH = 52;
+        const scale = Math.min(maxImgW / imgPayload.width, maxImgH / imgPayload.height, 1);
+        const drawW = Math.max(20, imgPayload.width * scale);
+        const drawH = Math.max(14, imgPayload.height * scale);
+        const hasCaption = Boolean(q.gambarKeterangan?.trim());
+        const boxHeight = drawH + (hasCaption ? 12 : 7);
+
+        if (currentY + boxHeight + 10 > pageHeight - 16) {
+          doc.addPage();
+          currentY = 16;
+        }
+
+        doc.setDrawColor(148, 163, 184);
+        doc.setLineWidth(0.25);
+        doc.rect(margin, currentY, contentWidth, boxHeight);
+
+        const imgX = margin + (contentWidth - drawW) / 2;
+        doc.addImage(imgPayload.dataUrl, imgPayload.format, imgX, currentY + 3, drawW, drawH);
+
+        if (hasCaption) {
+          doc.setFont(fontName, 'italic');
+          doc.setFontSize(10);
+          doc.text(
+            sanitizePdfText(q.gambarKeterangan!.trim(), unicodeReady),
+            pageWidth / 2,
+            currentY + drawH + 8,
+            { align: 'center' }
+          );
+          doc.setFont(fontName, 'normal');
+        }
+
+        currentY += boxHeight;
+      }
+    }
+
+    // 4. Tabel Kunci, Pembahasan & Catatan Telaah
     const kunciText = resolveQuestionFieldValue(q, metadata, {
       id: 'k',
       headerLabel: 'Kunci',
       mappedField: 'kunci',
     });
-
-    const bodyRows: [string, string][] = [
-      ['Mata Pelajaran', metadata.mataPelajaran],
-      ['Kelas / Fase', `${metadata.kelas} / ${metadata.fase}`],
-      ['Kurikulum', metadata.kurikulum],
-      ...fields.map(
-        (f): [string, string] => [
-          f.headerLabel,
-          resolveQuestionFieldValue(q, metadata, f),
-        ]
-      ),
-      ['Rumusan Butir Soal', rumusanBlock],
-      ['Kunci Jawaban / Pedoman', kunciText],
-      ['Pembahasan', q.pembahasan || '-'],
-      ['Catatan Telaah', q.catatanTelaah || '-'],
-    ];
+    const pembText = q.pembahasan || generateDefaultPembahasan(q, metadata);
 
     autoTable(doc, {
-      startY: 26,
-      body: bodyRows.map(([k, v]) => [
-        sanitizePdfText(k, unicodeReady),
-        sanitizePdfText(v, unicodeReady),
-      ]),
+      startY: currentY,
+      body: [
+        [
+          sanitizePdfText('Kunci Jawaban / Pedoman Penskoran', unicodeReady),
+          sanitizePdfText(kunciText, unicodeReady),
+        ],
+        [
+          sanitizePdfText('Pembahasan / Langkah Penyelesaian', unicodeReady),
+          sanitizePdfText(pembText, unicodeReady),
+        ],
+        [
+          sanitizePdfText('Catatan Telaah', unicodeReady),
+          sanitizePdfText(q.catatanTelaah || '-', unicodeReady),
+        ],
+      ],
       columnStyles: {
-        0: { cellWidth: 52, fontStyle: 'bold', fillColor: [248, 250, 252] },
-        1: { cellWidth: 135.9 },
+        0: { cellWidth: 56.4, fontStyle: 'bold', fillColor: [248, 250, 252] },
+        1: { cellWidth: 131.5 },
       },
       styles: {
         font: fontName,
-        fontSize: 10,
-        cellPadding: 2.5,
+        fontSize: 10.5,
+        cellPadding: 2.3,
         textColor: [15, 23, 42],
-        lineColor: [203, 213, 225],
+        lineColor: [148, 163, 184],
         lineWidth: 0.25,
         valign: 'top',
       },
-      margin: { left: 14, right: 14 },
+      margin: { left: margin, right: margin },
     });
 
-    if (q.gambarUrl) {
-      const imgPayload = await measureImageForPdf(q.gambarUrl);
-      if (imgPayload) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        let imgY = ((doc as any).lastAutoTable?.finalY || 180) + 6;
-        const pageH = doc.internal.pageSize.getHeight();
-        const maxImgW = 90;
-        const maxImgH = 48;
-        const scale = Math.min(maxImgW / imgPayload.width, maxImgH / imgPayload.height, 1);
-        const drawW = Math.max(18, imgPayload.width * scale);
-        const drawH = Math.max(14, imgPayload.height * scale);
-
-        if (imgY + drawH + 12 > pageH - 15) {
-          doc.addPage();
-          imgY = 18;
-        }
-
-        doc.setFontSize(8);
-        doc.setFont(fontName, 'bold');
-        doc.text('Lampiran Gambar Stimulus:', 14, imgY);
-        imgY += 3;
-        doc.addImage(imgPayload.dataUrl, imgPayload.format, 14, imgY, drawW, drawH);
-        imgY += drawH + 4;
-        if (q.gambarKeterangan?.trim()) {
-          doc.setFont(fontName, 'normal');
-          doc.text(sanitizePdfText(q.gambarKeterangan.trim(), unicodeReady), 14, imgY);
-        }
-      }
-    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    lastCardY = ((doc as any).lastAutoTable?.finalY || currentY + 24) + 10;
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const lastCardY = ((doc as any).lastAutoTable?.finalY || 180) + 12;
   appendSignatureBlockToPdf(
     doc,
     lastCardY,
-    14,
-    doc.internal.pageSize.getWidth(),
-    doc.internal.pageSize.getHeight(),
+    margin,
+    pageWidth,
+    pageHeight,
     fontName,
     unicodeReady,
     metadata
   );
 
   doc.save(`Kartu_Soal_${getSafeFileSubject(metadata)}.pdf`);
+}
+
+export async function downloadKartuSoalWord(
+  metadata: ExamMetadata,
+  questions: QuestionItem[],
+  fields: ReferenceColumnDef[]
+): Promise<void> {
+  const specFields = getKartuSpecFields(fields);
+
+  const cardsHtmlList = await Promise.all(
+    questions.map(async (q, idx) => {
+      const tier = q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif);
+
+      const specRows = specFields
+        .map(
+          (f) =>
+            `<tr>
+              <td style="width:30%; font-weight:bold; background:#f8fafc;">${escapeHtml(
+                f.headerLabel
+              )}</td>
+              <td style="width:70%;">${escapeHtml(
+                resolveQuestionFieldValue(q, metadata, f)
+              )}</td>
+            </tr>`
+        )
+        .join('');
+
+      const resolvedImgSrc = await resolveQuestionImageForExport(q);
+      const imgHtml = resolvedImgSrc
+        ? `<div style="margin:6pt 0; text-align:center;">
+            <img src="${resolvedImgSrc}" style="max-width:260pt; max-height:145pt; border:0.5pt solid #cbd5e1;" />
+            ${
+              q.gambarKeterangan?.trim()
+                ? `<div style="font-style:italic; font-size:10.5pt; margin-top:3pt;">${escapeHtml(
+                    q.gambarKeterangan.trim()
+                  )}</div>`
+                : ''
+            }
+          </div>`
+        : '';
+
+      let extraHtml = '';
+      if (q.type === 'PG') {
+        const keys = (['A', 'B', 'C', 'D', ...(q.useOptionE ? ['E'] : [])] as const);
+        extraHtml = `<div style="margin-top:6pt;">${keys
+          .map(
+            (k) =>
+              `<div style="margin-bottom:2pt;">${k}. ${escapeHtml(
+                q.opsiPg[k as 'A' | 'B' | 'C' | 'D' | 'E']
+              )}</div>`
+          )
+          .join('')}</div>`;
+      } else if (q.type === 'JAWABAN_SINGKAT') {
+        extraHtml = `<div style="margin-top:8pt;">Jawaban: ............................................................</div>`;
+      } else if (q.type === 'MENJODOHKAN') {
+        extraHtml = `<table style="margin-top:6pt; margin-bottom:4pt; width:100%;">
+          <thead>
+            <tr>
+              <th style="width:50%;">Kolom A (Premis)</th>
+              <th style="width:50%;">Kolom B (Pasangan Benar)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${q.pasanganMenjodohkan
+              .map(
+                (p, i) =>
+                  `<tr><td>${i + 1}. ${escapeHtml(p.premise)}</td><td>${escapeHtml(
+                    p.match
+                  )}</td></tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>`;
+      }
+
+      const rumusanSectionHtml = `
+        ${resolvedImgSrc && q.gambarPosisi !== 'bawah' ? imgHtml : ''}
+        <div>${escapeHtml(q.rumusanSoal)}</div>
+        ${resolvedImgSrc && q.gambarPosisi === 'bawah' ? imgHtml : ''}
+        ${extraHtml}
+      `;
+
+      const kunciText = resolveQuestionFieldValue(q, metadata, {
+        id: 'k',
+        headerLabel: 'Kunci',
+        mappedField: 'kunci',
+      });
+      const pembText = q.pembahasan || generateDefaultPembahasan(q, metadata);
+
+      return `
+        <div class="${idx > 0 ? 'page-break' : ''}">
+          <div style="text-align:center; margin-bottom:4pt;">
+            <div style="font-size:12pt; font-weight:bold;">KARTU SOAL NOMOR ${q.nomor} (${escapeHtml(
+        SHORT_LABEL_JENIS_SOAL[q.type].toUpperCase()
+      )})</div>
+            <div style="font-size:11pt; margin-top:2pt;">${escapeHtml(
+              `${metadata.namaSekolah} - ${metadata.judulUjian} - Tahun Ajaran ${metadata.tahunAjaran}`
+            )}</div>
+          </div>
+          <div class="kop-divider"></div>
+          <table class="fixed-table" style="margin-bottom:6pt;">
+            <colgroup>
+              <col style="width:20%;" />
+              <col style="width:30%;" />
+              <col style="width:18%;" />
+              <col style="width:32%;" />
+            </colgroup>
+            <tr>
+              <td style="font-weight:bold; background:#f8fafc;">Mata Pelajaran</td>
+              <td>: ${escapeHtml(metadata.mataPelajaran)}</td>
+              <td style="font-weight:bold; background:#f8fafc;">Kurikulum</td>
+              <td>: ${escapeHtml(metadata.kurikulum)}</td>
+            </tr>
+            <tr>
+              <td style="font-weight:bold; background:#f8fafc;">Kelas / Fase</td>
+              <td>: ${escapeHtml(metadata.kelas)} / ${escapeHtml(metadata.fase)}</td>
+              <td style="font-weight:bold; background:#f8fafc;">Alokasi Waktu</td>
+              <td>: ${escapeHtml(metadata.alokasiWaktu)}</td>
+            </tr>
+            <tr>
+              <td style="font-weight:bold; background:#f8fafc;">Bentuk Soal</td>
+              <td>: ${escapeHtml(SHORT_LABEL_JENIS_SOAL[q.type])}</td>
+              <td style="font-weight:bold; background:#f8fafc;">Penyusun</td>
+              <td>: ${escapeHtml(metadata.penyusun)}</td>
+            </tr>
+          </table>
+          <table class="fixed-table">
+            <colgroup>
+              <col style="width:30%;" />
+              <col style="width:70%;" />
+            </colgroup>
+            ${specRows}
+            <tr>
+              <td colspan="2" style="background:#f1f5f9; font-weight:bold;">RUMUSAN BUTIR SOAL (Nomor ${q.nomor} - Tingkatan ${escapeHtml(
+        tier
+      )} - Level ${escapeHtml(q.levelKognitif)} - Bobot ${q.bobot})</td>
+            </tr>
+            <tr>
+              <td colspan="2">${rumusanSectionHtml}</td>
+            </tr>
+            <tr>
+              <td style="font-weight:bold; background:#f8fafc;">Kunci Jawaban / Pedoman Penskoran</td>
+              <td>${escapeHtml(kunciText)}</td>
+            </tr>
+            <tr>
+              <td style="font-weight:bold; background:#f8fafc;">Pembahasan / Langkah Penyelesaian</td>
+              <td>${escapeHtml(pembText)}</td>
+            </tr>
+            <tr>
+              <td style="font-weight:bold; background:#f8fafc;">Catatan Telaah</td>
+              <td>${escapeHtml(q.catatanTelaah || '-')}</td>
+            </tr>
+          </table>
+        </div>
+      `;
+    })
+  );
+  const cardsHtml = cardsHtmlList.join('');
+
+  downloadWordDocument(
+    `Kartu_Soal_${getSafeFileSubject(metadata)}.doc`,
+    `Kartu Soal ${metadata.mataPelajaran}`,
+    `${cardsHtml}${buildDocumentSignatureHtml(metadata)}`,
+    { orientation: 'portrait' }
+  );
 }
 
 // ==========================================
@@ -714,9 +1257,10 @@ export function downloadKumpulanSoalExcel(
 
     const tier = q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif);
 
-    const rumusanWithImgNote = q.gambarUrl
-      ? `${q.rumusanSoal}\n[Gambar Stimulus: ${q.gambarKeterangan || 'Terlampir'}]`
-      : q.rumusanSoal;
+    const rumusanWithImgNote =
+      q.gambarUrl || q.kodeSvg
+        ? `${q.rumusanSoal}\n[Gambar Stimulus: ${q.gambarKeterangan || 'Terlampir'}]`
+        : q.rumusanSoal;
 
     soalRows.push([
       idx + 1,
@@ -871,8 +1415,9 @@ export async function downloadKumpulanSoalPdf(
   y += petunjukLines.length * 4.2 + 5;
 
   const renderQuestionImagePdf = async (q: QuestionItem) => {
-    if (!q.gambarUrl) return;
-    const imgPayload = await measureImageForPdf(q.gambarUrl);
+    const resolvedImgSrc = await resolveQuestionImageForExport(q);
+    if (!resolvedImgSrc) return;
+    const imgPayload = await measureImageForPdf(resolvedImgSrc);
     if (!imgPayload) return;
 
     const maxImgW = Math.min(98, maxWidth - 10);
@@ -900,8 +1445,9 @@ export async function downloadKumpulanSoalPdf(
       maxWidth
     );
     ensureSpace(qLines.length * 4.5 + 18);
+    const hasVisual = Boolean(q.gambarUrl || q.kodeSvg);
 
-    if (q.gambarUrl && q.gambarPosisi !== 'bawah') {
+    if (hasVisual && q.gambarPosisi !== 'bawah') {
       await renderQuestionImagePdf(q);
     }
 
@@ -910,7 +1456,7 @@ export async function downloadKumpulanSoalPdf(
     doc.text(qLines, margin, y);
     y += qLines.length * 4.4 + 1.5;
 
-    if (q.gambarUrl && q.gambarPosisi === 'bawah') {
+    if (hasVisual && q.gambarPosisi === 'bawah') {
       await renderQuestionImagePdf(q);
     }
 
@@ -1130,28 +1676,53 @@ export function downloadTemplateAcuanKartuSoal(): void {
 export function downloadWordDocument(
   filename: string,
   documentTitle: string,
-  bodyHtml: string
+  bodyHtml: string,
+  options?: { orientation?: 'portrait' | 'landscape' }
 ): void {
+  const isLandscape = options?.orientation === 'landscape';
+  const pageSizeCss = isLandscape
+    ? 'size: 330mm 215.9mm; mso-page-orientation: landscape;'
+    : 'size: 215.9mm 330mm; mso-page-orientation: portrait;';
+
   const html = `
 <html xmlns:o="urn:schemas-microsoft-com:office:office"
       xmlns:w="urn:schemas-microsoft-com:office:word"
       xmlns="http://www.w3.org/TR/REC-html40">
 <head>
   <meta charset="utf-8" />
-  <title>${documentTitle}</title>
+  <title>${escapeHtml(documentTitle)}</title>
   <style>
-    @page { size: 215.9mm 330mm; margin: 1.8cm 1.6cm; }
-    body { font-family: 'Cambria Math', 'DejaVu Sans', 'Segoe UI', 'Times New Roman', serif; font-size: 11pt; color: #111827; line-height: 1.45; }
-    h1, h2, h3 { margin: 0 0 6pt 0; }
-    table { border-collapse: collapse; width: 100%; margin-bottom: 12pt; }
-    th, td { border: 1px solid #1f2937; padding: 5pt 7pt; vertical-align: top; text-align: left; }
-    th { background-color: #f1f5f9; font-weight: bold; }
-    .no-border td, .no-border th { border: none; padding: 2pt 4pt; }
+    @page Section1 { ${pageSizeCss} margin: 14mm 14mm 14mm 14mm; }
+    div.Section1 { page: Section1; }
+    body, p, div, span, h1, h2, h3, h4, table, th, td {
+      font-family: 'Times New Roman', Times, serif;
+      font-size: 11pt;
+      color: #0f172a;
+      line-height: 1.35;
+    }
+    h1, h2, h3 { margin: 0 0 4pt 0; font-weight: bold; }
+    table { border-collapse: collapse; width: 100%; margin-bottom: 10pt; }
+    table.fixed-table { table-layout: fixed; }
+    thead { display: table-header-group; }
+    tr { page-break-inside: avoid; }
+    th, td {
+      border: 0.75pt solid #94a3b8;
+      padding: 4pt 5pt;
+      vertical-align: top;
+      text-align: left;
+      word-wrap: break-word;
+      overflow-wrap: break-word;
+    }
+    th { background-color: #f1f5f9; font-weight: bold; color: #0f172a; }
+    .no-border td, .no-border th { border: none; padding: 1.5pt 3pt; }
+    .kop-divider { border-bottom: 1.5pt solid #0f172a; margin: 5pt 0 9pt 0; }
     .page-break { page-break-before: always; }
   </style>
 </head>
 <body>
-  ${bodyHtml}
+  <div class="Section1">
+    ${bodyHtml}
+  </div>
 </body>
 </html>`;
 

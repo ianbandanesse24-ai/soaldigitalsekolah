@@ -18,6 +18,7 @@ import {
   buildCalculationBlueprint,
   CalculationDomain,
 } from './calculationBlueprints';
+import { convertAsciiMathToUnicode } from './mathSymbols';
 
 const SHORT_TYPE_LABELS: Record<QuestionType, string> = {
   PG: 'Pilihan Ganda',
@@ -321,10 +322,201 @@ export function resolveTpForQuestionInBab(
   return generateDefaultTujuanPembelajaran(q, metadata);
 }
 
+export interface IndicatorGuidance {
+  raw: string;
+  stimulusBody: string;
+  task: string;
+  topicFocus: string;
+}
+
+export function extractIndicatorGuidance(indikator?: string): IndicatorGuidance | null {
+  const raw = (indikator || '').replace(/\s+/g, ' ').trim();
+  if (!raw || isPlaceholderIndikator(raw)) return null;
+
+  let stimulusBody = '';
+  let taskPart = raw;
+
+  const pdMatch = raw.match(/peserta\s+didik\s+(?:dapat|mampu|bisa)\s+([\s\S]+)$/i);
+  if (pdMatch) {
+    taskPart = pdMatch[1].trim();
+    const beforePd = raw.slice(0, pdMatch.index ?? 0).replace(/[,\s]+$/, '').trim();
+    stimulusBody = beforePd
+      .replace(/^(disajikan|diberikan|ditampilkan|disediakan|berdasarkan)\s+/i, '')
+      .replace(/[,\s]+$/, '')
+      .trim();
+  }
+
+  const cleanedTask = taskPart
+    .replace(/\s*(melalui\s+pilihan\s+(?:a\s*[–-]\s*e|ganda)|dengan\s+(?:benar|tepat|cermat|runtut|sistematis|jelas)|secara\s+(?:tepat|cermat|runtut|sistematis|mandiri|logis|kritis|singkat))\s*[.!?]*$/gi, '')
+    .replace(/[.!?]+$/, '')
+    .trim();
+
+  const topicFocus = cleanedTask
+    .replace(
+      /^(menghitung|menentukan|menganalisis|menjelaskan|mengidentifikasi|membandingkan|mengevaluasi|menguraikan|menyebutkan|menyimpulkan|merumuskan|menerapkan|memecahkan|menghubungkan|memasangkan|menuliskan|mengonversi|menyederhanakan|merasionalkan|mengklasifikasikan|mendeskripsikan|membuktikan|menelaah)\s+/i,
+      ''
+    )
+    .trim();
+
+  return {
+    raw,
+    stimulusBody,
+    task: cleanedTask || raw.replace(/[.!?]+$/, ''),
+    topicFocus: topicFocus || cleanedTask || raw.replace(/[.!?]+$/, ''),
+  };
+}
+
+function deriveIndicatorConditionAndBehaviorFromRumusan(
+  rumusanHint: string,
+  type: QuestionType,
+  isCalc: boolean
+): { condition?: string; behavior?: string } {
+  const r = rumusanHint.toLowerCase();
+  const optSuffix = type === 'PG' ? ' melalui pilihan A–E' : '';
+
+  if (r.includes('anuitas') || r.includes('angsuran') || r.includes('sisa pinjaman')) {
+    const condition = 'Disajikan data pinjaman yang dilunasi dengan sistem anuitas';
+    if (r.includes('sisa pinjaman')) {
+      return { condition, behavior: `menghitung besar sisa pinjaman setelah pembayaran periode tertentu${optSuffix}` };
+    }
+    if (r.includes('pokok pinjaman') || r.includes('mula-mula') || r.includes('awal')) {
+      return { condition, behavior: `menentukan besar pokok pinjaman mula-mula${optSuffix}` };
+    }
+    if (r.includes('selisih angsuran')) {
+      return { condition, behavior: `menghitung selisih besar angsuran antarperiode${optSuffix}` };
+    }
+    if (r.includes('besar anuitas')) {
+      return { condition, behavior: `menghitung besar anuitas pelunasan pinjaman${optSuffix}` };
+    }
+    if (r.includes('besar bunga') || r.includes('bunga pada')) {
+      return { condition, behavior: `menghitung besar bunga pada periode pembayaran tertentu${optSuffix}` };
+    }
+    if (r.includes('angsuran')) {
+      return { condition, behavior: `menghitung besar angsuran pokok pada periode yang ditentukan${optSuffix}` };
+    }
+    return { condition, behavior: `menyelesaikan perhitungan komponen pelunasan anuitas${optSuffix}` };
+  }
+
+  if (r.includes('bunga majemuk') || r.includes('bunga tunggal')) {
+    const condition = r.includes('bunga tunggal')
+      ? 'Disajikan perbandingan tabungan dengan sistem bunga majemuk dan bunga tunggal'
+      : 'Disajikan permasalahan tabungan atau investasi dengan sistem bunga majemuk';
+    if (r.includes('selisih')) {
+      return { condition, behavior: `menghitung selisih hasil bunga majemuk dan bunga tunggal${optSuffix}` };
+    }
+    if (r.includes('modal awal') || r.includes('ditabung') && r.includes('modal awal')) {
+      return { condition, behavior: `menentukan besar modal awal sebelum dibungakan majemuk${optSuffix}` };
+    }
+    if (r.includes('suku bunga')) {
+      return { condition, behavior: `menentukan persentase suku bunga majemuk per periode${optSuffix}` };
+    }
+    if (r.includes('lama') || r.includes('waktu minimum')) {
+      return { condition, behavior: `menentukan lama waktu penyimpanan modal dengan bunga majemuk${optSuffix}` };
+    }
+    if (r.includes('besar bunga')) {
+      return { condition, behavior: `menghitung besar bunga majemuk yang diperoleh selama periode tertentu${optSuffix}` };
+    }
+    return { condition, behavior: `menghitung nilai akhir modal atau tabungan dengan bunga majemuk${optSuffix}` };
+  }
+
+  if (r.includes('log ') || r.includes('logaritma')) {
+    return {
+      condition: 'Disajikan bentuk atau persamaan logaritma',
+      behavior: `menghitung nilai atau menyederhanakan operasi logaritma${optSuffix}`,
+    };
+  }
+  if (r.includes('√') || r.includes('rasional') || r.includes('sekawan')) {
+    return {
+      condition: 'Disajikan operasi atau pecahan bentuk akar',
+      behavior: `menyederhanakan atau merasionalkan bentuk akar${optSuffix}`,
+    };
+  }
+  if (r.includes('peluang') || r.includes('kombinasi') || r.includes('permutasi') || r.includes('susunan')) {
+    return {
+      condition: 'Disajikan permasalahan kejadian acak atau kaidah pencacahan',
+      behavior: `menghitung peluang kejadian atau banyak susunan yang mungkin${optSuffix}`,
+    };
+  }
+  if (r.includes('rata-rata') || r.includes('median') || r.includes('kuartil') || r.includes('varians') || r.includes('ragam') || r.includes('simpangan') || r.includes('jangkauan')) {
+    return {
+      condition: 'Disajikan sekumpulan data statistika',
+      behavior: `menghitung ukuran pemusatan atau penyebaran data${optSuffix}`,
+    };
+  }
+  if (r.includes('matriks') || r.includes('determinan') || r.includes('vektor')) {
+    return {
+      condition: 'Disajikan data matriks atau vektor',
+      behavior: `menghitung hasil operasi matriks, determinan, atau vektor${optSuffix}`,
+    };
+  }
+  if (r.includes('juring') || r.includes('busur') || r.includes('garis singgung') || r.includes('lingkaran')) {
+    return {
+      condition: 'Disajikan ukuran unsur-unsur lingkaran',
+      behavior: `menghitung panjang busur, luas juring, garis singgung, atau persamaan lingkaran${optSuffix}`,
+    };
+  }
+  if (r.includes('lim ')) {
+    return {
+      condition: 'Disajikan bentuk limit fungsi aljabar',
+      behavior: `menghitung nilai limit fungsi tersebut${optSuffix}`,
+    };
+  }
+  if (r.includes('turunan') || r.includes('stasioner') || r.includes('gradien')) {
+    return {
+      condition: 'Disajikan persamaan fungsi aljabar atau kurva',
+      behavior: `menentukan turunan fungsi, gradien, atau nilai stasionernya${optSuffix}`,
+    };
+  }
+  if (r.includes('∫') || r.includes('integral')) {
+    return {
+      condition: 'Disajikan bentuk fungsi integral',
+      behavior: `menghitung hasil integral tak tentu atau integral tentu${optSuffix}`,
+    };
+  }
+  if (r.includes('barisan') || r.includes('deret') || r.includes('suku ke-')) {
+    return {
+      condition: 'Disajikan pola barisan atau deret bilangan',
+      behavior: `menghitung suku ke-n atau jumlah suku deret${optSuffix}`,
+    };
+  }
+  if (r.includes('sin ') || r.includes('cos ') || r.includes('tan ') || r.includes('sudut elevasi')) {
+    return {
+      condition: 'Disajikan permasalahan atau nilai perbandingan trigonometri',
+      behavior: `menghitung nilai perbandingan sudut atau panjang sisi segitiga${optSuffix}`,
+    };
+  }
+  if (isCalc && (r.includes('kecepatan') || r.includes('percepatan') || r.includes('gaya') || r.includes('energi') || r.includes('kalor') || r.includes('hambatan') || r.includes('arus') || r.includes('gelombang'))) {
+    return {
+      condition: 'Disajikan data besaran fisika dalam suatu peristiwa',
+      behavior: `menghitung besaran fisika yang ditanyakan sesuai hukum dan rumus yang berlaku${optSuffix}`,
+    };
+  }
+  if (isCalc && (r.includes('ph') || r.includes('molaritas') || r.includes('mol') || r.includes('titrasi') || r.includes('massa molekul'))) {
+    return {
+      condition: 'Disajikan data reaksi atau larutan kimia',
+      behavior: `menghitung besaran stoikiometri atau derajat keasaman larutan${optSuffix}`,
+    };
+  }
+  if (isCalc && (r.includes('bep') || r.includes('impas') || r.includes('keseimbangan') || r.includes('elastisitas') || r.includes('inflasi') || r.includes('pertumbuhan') || r.includes('biaya peluang'))) {
+    return {
+      condition: 'Disajikan data atau fungsi ekonomi/akuntansi',
+      behavior: `menghitung indikator atau besaran ekonomi yang tepat${optSuffix}`,
+    };
+  }
+  if (isCalc && (r.includes('biner') || r.includes('desimal') || r.includes('heksadesimal') || r.includes('binary search'))) {
+    return {
+      condition: 'Disajikan representasi bilangan atau ukuran data komputer',
+      behavior: `mengonversi sistem bilangan atau menghitung efisiensi proses komputasi${optSuffix}`,
+    };
+  }
+  return {};
+}
+
 export function generateSmartIndikatorAbcd(
   q: QuestionItem,
   metadata: ExamMetadata,
-  tpText?: string
+  tpText?: string,
+  rumusanHint?: string
 ): string {
   const matchedBab = (metadata.babMateriList || []).find(
     (b) => b.id === q.babId || b.namaBab === q.namaBab
@@ -336,8 +528,13 @@ export function generateSmartIndikatorAbcd(
   const tier = resolveTier(q);
   const isCalc = isCalculationSubject(metadata.mataPelajaran);
 
+  const rumusanDerived = rumusanHint
+    ? deriveIndicatorConditionAndBehaviorFromRumusan(rumusanHint, q.type, isCalc)
+    : {};
+
   const condition =
-    tier === 'LOTS'
+    rumusanDerived.condition ||
+    (tier === 'LOTS'
       ? isCalc
         ? `Disajikan data atau persamaan dasar mengenai ${subtopic} pada ${babLabel}`
         : `Disajikan pemaparan konsep dasar mengenai ${subtopic} pada ${babLabel}`
@@ -347,10 +544,11 @@ export function generateSmartIndikatorAbcd(
         : `Disajikan data atau ilustrasi kasus mengenai ${subtopic} (${babLabel})`
       : isCalc
       ? `Disajikan permasalahan perhitungan kontekstual mengenai ${subtopic} (${babLabel})`
-      : `Disajikan stimulus permasalahan kompleks/kontekstual mengenai ${subtopic} (${babLabel})`;
+      : `Disajikan stimulus permasalahan kompleks/kontekstual mengenai ${subtopic} (${babLabel})`);
 
   const behavior =
-    q.type === 'PG'
+    rumusanDerived.behavior ||
+    (q.type === 'PG'
       ? tier === 'LOTS'
         ? isCalc
           ? 'menghitung atau menentukan nilai hasil operasi yang tepat melalui pilihan A–E'
@@ -372,7 +570,7 @@ export function generateSmartIndikatorAbcd(
         : 'memasangkan konsep/pernyataan pada kolom kiri dengan deskripsi/rumus padanannya di kolom kanan secara tepat'
       : isCalc
       ? 'menguraikan langkah perhitungan sistematis serta menentukan hasil penyelesaian akhir dengan tepat'
-      : 'menguraikan langkah analisis, penalaran logis, serta kesimpulan penyelesaian secara sistematis';
+      : 'menguraikan langkah analisis, penalaran logis, serta kesimpulan penyelesaian secara sistematis');
 
   const tpSuffix = tpText ? '' : ` (${metadata.mataPelajaran} ${metadata.kelas})`;
   return `${condition}, peserta didik dapat ${behavior}${tpSuffix} dengan benar.`;
@@ -385,17 +583,31 @@ export function generateDefaultPembahasan(
   const tier = resolveTier(q);
   if (q.type === 'PG') {
     const kunciVal = q.opsiPg[q.kunciPg] || '';
-    return `Jawaban yang benar adalah ${q.kunciPg}${
+    const raw = `Jawaban yang benar adalah ${q.kunciPg}${
       kunciVal ? ` (${kunciVal})` : ''
     } karena selaras dengan konsep ${q.materi} (${tier} · ${q.levelKognitif} · ${metadata.mataPelajaran}).`;
+    return convertAsciiMathToUnicode(raw);
   }
   if (q.type === 'JAWABAN_SINGKAT') {
-    return `Kunci jawaban singkat: ${q.kunciSingkat || '-'} berdasarkan ruang lingkup ${q.materi} (${metadata.mataPelajaran}).`;
+    const raw = [
+      `1. Identifikasi konsep dan data utama pada materi ${q.materi} (${metadata.mataPelajaran}).`,
+      `2. Terapkan kaidah/rumus baku yang sesuai untuk memperoleh nilai tepat.`,
+      `Hasil akhir: ${q.kunciSingkat || '-'}.`,
+    ].join('\n');
+    return convertAsciiMathToUnicode(raw);
   }
   if (q.type === 'MENJODOHKAN') {
-    return `Pasangan konsep disusun berdasarkan hubungan definisi dan penerapan pada materi ${q.materi} (${q.pasanganMenjodohkan.length} pasangan).`;
+    return convertAsciiMathToUnicode(
+      `Pasangan konsep disusun berdasarkan hubungan definisi, rumus, dan penerapan pada materi ${q.materi} (${q.pasanganMenjodohkan.length} pasangan).`
+    );
   }
-  return `Penilaian uraian mengacu pada ketepatan identifikasi konsep, kelengkapan langkah penyelesaian runtut, dan simpulan logis pada topik ${q.materi} (skor maks. ${q.bobot}).`;
+  return convertAsciiMathToUnicode(
+    [
+      `1. Identifikasi informasi yang diketahui dan ditanyakan pada topik ${q.materi}.`,
+      `2. Tuliskan rumus atau prinsip yang relevan serta langkah penyelesaian secara runtut.`,
+      `3. Periksa kembali satuan/hasil akhir hingga selaras dengan pedoman penskoran (skor maks. ${q.bobot}).`,
+    ].join('\n')
+  );
 }
 
 type SubjectDomain =
@@ -650,6 +862,70 @@ function getFlexibleRumusan(
   return templates[v % templates.length];
 }
 
+function buildIndicatorGuidedBlueprint(params: {
+  guidance: IndicatorGuidance;
+  type: QuestionType;
+  cleanBab: string;
+  cleanSub: string;
+  subject: string;
+  variantIdx: number;
+}): DomainBlueprint {
+  const { guidance, type, cleanBab, cleanSub, subject, variantIdx } = params;
+  const focus = stripOuterQuotesAndPunct(guidance.topicFocus || cleanSub);
+  const stim = guidance.stimulusBody
+    ? `Perhatikan ${guidance.stimulusBody}. `
+    : '';
+
+  if (type === 'PG') {
+    const stems = [
+      `${stim}Berdasarkan konteks tersebut, pernyataan yang paling tepat untuk ${guidance.task} adalah ....`,
+      `${stim}Dalam materi ${cleanBab}, simpulan yang paling sesuai terkait ${focus} adalah ....`,
+      `${stim}Manakah jawaban yang paling tepat mengenai ${focus}?`,
+    ];
+    return {
+      rumusan: stems[Math.abs(variantIdx) % stems.length],
+      correctOption: `Pemahaman dan penerapan ${focus} yang selaras dengan prinsip ${subject}`,
+      distractors: [
+        `Pernyataan yang mengabaikan aspek utama pada ${focus}`,
+        `Kesimpulan yang bertentangan dengan konteks ${focus}`,
+        `Penjelasan parsial yang tidak menjawab ${focus} secara utuh`,
+        `Faktor eksternal yang tidak relevan dengan kajian ${cleanBab}`,
+      ],
+      pembahasanHint: `Butir soal disusun mengikuti petunjuk indikator untuk menguji kemampuan ${guidance.task}.`,
+    };
+  }
+
+  if (type === 'JAWABAN_SINGKAT') {
+    return {
+      rumusan: `${stim}Tuliskan jawaban singkat dan tepat untuk ${guidance.task}!`,
+      kunciSingkat: focus,
+      pembahasanHint: `Jawaban singkat mengacu pada ${focus} sesuai petunjuk indikator soal.`,
+    };
+  }
+
+  if (type === 'MENJODOHKAN') {
+    return {
+      rumusan: `${stim}Pasangkanlah unsur atau konsep pada kolom kiri dengan penjelasan yang sesuai terkait ${focus} pada kolom kanan!`,
+      pairs: [
+        { premise: `Konsep utama ${focus}`, match: `Kaidah inti yang diujikan pada ${cleanBab}` },
+        { premise: `Penerapan ${focus}`, match: `Solusi atau implementasi kontekstual dalam ${subject}` },
+        { premise: `Indikator keberhasilan ${cleanSub}`, match: `Ketepatan analisis sesuai ${focus}` },
+      ],
+      pembahasanHint: `Pasangan disusun sesuai ruang lingkup ${focus}.`,
+    };
+  }
+
+  return {
+    rumusan: `${stim}Uraikan secara runtut dan jelas langkah penyelesaian untuk ${guidance.task}!`,
+    kunciEsaiSteps: [
+      `Mengidentifikasi data atau konsep pokok terkait ${focus}`,
+      `Menguraikan analisis dan langkah penyelesaian untuk ${guidance.task}`,
+      `Menyimpulkan hasil akhir secara logis sesuai kaidah ${subject}`,
+    ],
+    pembahasanHint: `Rubrik penilaian mengikuti petunjuk indikator: ${guidance.task}.`,
+  };
+}
+
 function buildDomainQuestionBlueprint(params: {
   domain: SubjectDomain;
   subject: string;
@@ -663,6 +939,7 @@ function buildDomainQuestionBlueprint(params: {
   tier: QuestionTier;
   type: QuestionType;
   variantIdx: number;
+  indikator?: string;
 }): DomainBlueprint {
   const {
     domain,
@@ -674,6 +951,7 @@ function buildDomainQuestionBlueprint(params: {
     tier,
     type,
     variantIdx,
+    indikator,
   } = params;
 
   const cleanSub = stripOuterQuotesAndPunct(subtopic);
@@ -681,13 +959,24 @@ function buildDomainQuestionBlueprint(params: {
   const cleanBab = stripOuterQuotesAndPunct(babTitle);
   const topicText = `${babTitle} ${scope}`.toLowerCase();
   const subLower = cleanSub.toLowerCase();
-  const focusText = `${subLower} ${topicText}`;
+  const indLower = (indikator || '').toLowerCase();
+  const focusText = `${indLower} ${subLower} ${topicText}`;
+  const indicatorGuidance = extractIndicatorGuidance(indikator);
   const v = variantIdx % 2;
 
   // 1. PILIHAN GANDA (PG)
   if (type === 'PG') {
     if (domain === 'MATEMATIKA') {
       // Prioritaskan materi Anuitas & Bunga Majemuk/Tunggal agar selalu menghasilkan soal hitungan keuangan yang sesuai
+      const hasAnuitasOrBungaInd =
+        indLower.includes('anuitas') ||
+        indLower.includes('angsuran') ||
+        indLower.includes('cicilan') ||
+        indLower.includes('pinjaman') ||
+        indLower.includes('bunga majemuk') ||
+        indLower.includes('bunga tunggal') ||
+        indLower.includes('tabungan') ||
+        indLower.includes('modal awal');
       const hasAnuitasOrBungaSub =
         subLower.includes('anuitas') ||
         subLower.includes('angsuran') ||
@@ -734,7 +1023,11 @@ function buildDomainQuestionBlueprint(params: {
         subLower.includes('transformasi') ||
         subLower.includes('program linear');
 
-      if (hasAnuitasOrBungaSub || (!hasExplicitOtherSubtopic && hasAnuitasOrBungaTopic)) {
+      if (
+        hasAnuitasOrBungaInd ||
+        hasAnuitasOrBungaSub ||
+        (!hasExplicitOtherSubtopic && hasAnuitasOrBungaTopic)
+      ) {
         const finBp = buildCalculationBlueprint({
           domain: 'MATEMATIKA',
           subject,
@@ -744,11 +1037,13 @@ function buildDomainQuestionBlueprint(params: {
           tier,
           type,
           variantIdx,
+          indikator,
         });
         if (finBp) return finBp;
       }
 
       if (
+        indLower.includes('logaritma') ||
         subLower.includes('logaritma') ||
         (!hasExplicitOtherSubtopic &&
           !subLower.includes('eksponen') &&
@@ -1932,6 +2227,7 @@ function buildDomainQuestionBlueprint(params: {
         tier,
         type,
         variantIdx,
+        indikator,
       });
       if (mathExtraBp) return mathExtraBp;
     }
@@ -1976,6 +2272,7 @@ function buildDomainQuestionBlueprint(params: {
         tier,
         type,
         variantIdx,
+        indikator,
       });
       if (calcBp) return calcBp;
     }
@@ -2035,6 +2332,17 @@ function buildDomainQuestionBlueprint(params: {
       };
     }
 
+    if (indicatorGuidance) {
+      return buildIndicatorGuidedBlueprint({
+        guidance: indicatorGuidance,
+        type,
+        cleanBab,
+        cleanSub,
+        subject,
+        variantIdx,
+      });
+    }
+
     return {
       rumusan: getFlexibleRumusan(domain, tier, cleanBab, cleanSub, variantIdx),
       correctOption: `Kajian ${cleanSub} pada ${cleanBab} selaras dengan fakta empiris serta kaidah keilmuan ${subject}`,
@@ -2066,8 +2374,20 @@ function buildDomainQuestionBlueprint(params: {
       tier,
       type,
       variantIdx,
+      indikator,
     });
     if (calcNonPgBp) return calcNonPgBp;
+  }
+
+  if (indicatorGuidance) {
+    return buildIndicatorGuidedBlueprint({
+      guidance: indicatorGuidance,
+      type,
+      cleanBab,
+      cleanSub,
+      subject,
+      variantIdx,
+    });
   }
 
   // 2. JAWABAN SINGKAT
@@ -2178,6 +2498,23 @@ export function generateSmartDraftContentForQuestion(
     : 'CP_046_2025';
   const regShort = CP_REGULATIONS[regCode].short;
 
+  const isAutoDraftEligible = q.isAutoDraft !== false;
+  const shouldRefreshStem =
+    replacePlaceholders &&
+    isAutoDraftEligible &&
+    (isPlaceholderRumusan(q.rumusanSoal) || forceReplaceAutoDraft || q.isAutoDraft === true);
+
+  const isManualIndikator = Boolean(q.manualFields?.indikator);
+  const willRegenerateIndikator =
+    !isManualIndikator &&
+    ((replacePlaceholders && isPlaceholderIndikator(q.indikator)) ||
+      (forceReplaceAutoDraft && (isAutoDraftEligible || isPlaceholderIndikator(q.indikator))));
+
+  const authoritativeIndikator =
+    !willRegenerateIndikator && !isPlaceholderIndikator(q.indikator)
+      ? q.indikator
+      : undefined;
+
   const blueprint = buildDomainQuestionBlueprint({
     domain,
     subject: metadata.mataPelajaran,
@@ -2191,6 +2528,7 @@ export function generateSmartDraftContentForQuestion(
     tier,
     type: q.type,
     variantIdx: subIdx,
+    indikator: authoritativeIndikator,
   });
 
   const isManualCp = Boolean(q.manualFields?.kdCp);
@@ -2201,19 +2539,9 @@ export function generateSmartDraftContentForQuestion(
         `Menguasai kompetensi ${babFull} (${scope}) pada mata pelajaran ${metadata.mataPelajaran} ${metadata.fase} sesuai ${regShort}.`
       : q.kdCp;
 
-  const isAutoDraftEligible = q.isAutoDraft !== false;
-  const shouldRefreshStem =
-    replacePlaceholders &&
-    isAutoDraftEligible &&
-    (isPlaceholderRumusan(q.rumusanSoal) || forceReplaceAutoDraft || q.isAutoDraft === true);
-
-  const isManualIndikator = Boolean(q.manualFields?.indikator);
-  const nextIndikator =
-    !isManualIndikator &&
-    ((replacePlaceholders && isPlaceholderIndikator(q.indikator)) ||
-      (forceReplaceAutoDraft && (isAutoDraftEligible || isPlaceholderIndikator(q.indikator))))
-      ? generateSmartIndikatorAbcd(q, metadata, tpText)
-      : q.indikator;
+  const nextIndikator = willRegenerateIndikator
+    ? generateSmartIndikatorAbcd(q, metadata, tpText, blueprint.rumusan)
+    : q.indikator;
 
   const nextRumusan = shouldRefreshStem ? blueprint.rumusan : q.rumusanSoal;
   let nextOpsiPg = { ...q.opsiPg };
@@ -2336,7 +2664,7 @@ export function generateSmartDraftContentForQuestion(
         : `Selaras ${regShort}, ${metadata.kurikulum}, dan tingkatan ${tier} (${q.levelKognitif}).`,
   };
 
-  const nextPembahasan =
+  const rawPembahasan =
     !q.manualFields?.pembahasan &&
     (!q.pembahasan ||
       q.pembahasan.trim().length === 0 ||
@@ -2346,7 +2674,23 @@ export function generateSmartDraftContentForQuestion(
 
   return {
     ...nextUpdatedBase,
-    pembahasan: nextPembahasan,
+    indikator: convertAsciiMathToUnicode(nextUpdatedBase.indikator),
+    rumusanSoal: convertAsciiMathToUnicode(nextUpdatedBase.rumusanSoal),
+    opsiPg: {
+      A: convertAsciiMathToUnicode(nextUpdatedBase.opsiPg.A),
+      B: convertAsciiMathToUnicode(nextUpdatedBase.opsiPg.B),
+      C: convertAsciiMathToUnicode(nextUpdatedBase.opsiPg.C),
+      D: convertAsciiMathToUnicode(nextUpdatedBase.opsiPg.D),
+      E: convertAsciiMathToUnicode(nextUpdatedBase.opsiPg.E),
+    },
+    kunciSingkat: convertAsciiMathToUnicode(nextUpdatedBase.kunciSingkat),
+    kunciEsai: convertAsciiMathToUnicode(nextUpdatedBase.kunciEsai),
+    pasanganMenjodohkan: nextUpdatedBase.pasanganMenjodohkan.map((p) => ({
+      ...p,
+      premise: convertAsciiMathToUnicode(p.premise),
+      match: convertAsciiMathToUnicode(p.match),
+    })),
+    pembahasan: convertAsciiMathToUnicode(rawPembahasan),
   };
 }
 

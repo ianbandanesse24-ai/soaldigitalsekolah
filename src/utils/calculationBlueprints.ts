@@ -21,6 +21,73 @@ function pickByIdx<T>(arr: T[], idx: number): T {
   return arr[Math.abs(idx) % arr.length];
 }
 
+const INDICATOR_STOPWORDS = new Set([
+  'peserta', 'didik', 'dapat', 'mampu', 'disajikan', 'diberikan', 'soal',
+  'dengan', 'tepat', 'benar', 'melalui', 'secara', 'pilihan', 'ganda',
+  'uraian', 'singkat', 'adalah', 'tentang', 'mengenai', 'pada', 'dalam',
+  'yang', 'untuk', 'atau', 'serta', 'suatu', 'tersebut', 'berikut',
+  'menghitung', 'menentukan', 'menganalisis', 'menjelaskan', 'mengidentifikasi',
+  'membandingkan', 'mengevaluasi', 'menguraikan', 'memasangkan', 'menuliskan',
+  'perhitungan', 'hasil', 'nilai', 'besar', 'materi', 'konsep', 'jawaban',
+]);
+
+const INDICATOR_PHRASES = [
+  'sisa pinjaman', 'pokok pinjaman', 'pinjaman awal', 'modal awal', 'nilai akhir',
+  'bunga majemuk', 'bunga tunggal', 'suku bunga', 'angsuran pertama', 'bulan pertama',
+  'bulan ke-1', 'bulan ke-2', 'bulan ke-3', 'tahun pertama', 'tahun ke-2', 'tahun ke-3',
+  'faktor anuitas', 'setiap semester', 'setiap kuartal', 'selisih', 'lama waktu',
+  'luas juring', 'panjang busur', 'garis singgung', 'sudut pusat', 'sudut keliling',
+  'persamaan lingkaran', 'turunan pertama', 'turunan kedua', 'stasioner',
+  'integral tentu', 'angka penting', 'jangka sorong', 'mikrometer sekrup',
+  'hukum pascal', 'energi potensial', 'energi kinetik', 'kalor jenis', 'hukum ohm',
+  'molaritas', 'massa molekul', 'titrasi', 'titik impas', 'keseimbangan pasar',
+  'elastisitas', 'biaya peluang', 'pendapatan nasional', 'pertumbuhan ekonomi',
+  'inflasi', 'binary search', 'kecepatan unduh', 'bilangan biner', 'heksadesimal',
+];
+
+function pickByIndicator<
+  T extends { rumusan: string; pembahasanHint?: string }
+>(arr: T[], idx: number, indikator?: string): T {
+  if (!indikator || !indikator.trim() || arr.length <= 1) {
+    return pickByIdx(arr, idx);
+  }
+  const indLower = indikator.toLowerCase();
+  const matchedPhrases = INDICATOR_PHRASES.filter((p) => indLower.includes(p));
+  const tokens = Array.from(
+    new Set(
+      indLower
+        .replace(/[^a-z0-9\s-]/g, ' ')
+        .split(/\s+/)
+        .filter((t) => t.length >= 4 && !INDICATOR_STOPWORDS.has(t))
+    )
+  );
+
+  if (matchedPhrases.length === 0 && tokens.length === 0) {
+    return pickByIdx(arr, idx);
+  }
+
+  let maxScore = 0;
+  const scored = arr.map((item) => {
+    const hay = `${item.rumusan} ${item.pembahasanHint || ''}`.toLowerCase();
+    let score = 0;
+    for (const p of matchedPhrases) {
+      if (hay.includes(p)) score += 4;
+    }
+    for (const tok of tokens) {
+      if (hay.includes(tok)) score += 1;
+    }
+    if (score > maxScore) maxScore = score;
+    return { item, score };
+  });
+
+  if (maxScore <= 0) {
+    return pickByIdx(arr, idx);
+  }
+
+  const best = scored.filter((s) => s.score === maxScore).map((s) => s.item);
+  return pickByIdx(best, idx);
+}
+
 // ============================================================================
 // 1. MATEMATIKA KEUANGAN: ANUITAS & BUNGA MAJEMUK
 // ============================================================================
@@ -28,7 +95,8 @@ function pickByIdx<T>(arr: T[], idx: number): T {
 function getAnuitasBlueprint(
   tier: QuestionTier,
   type: QuestionType,
-  variantIdx: number
+  variantIdx: number,
+  indikator?: string
 ): CalculationBlueprint {
   if (type === 'PG') {
     const lotsItems = [
@@ -268,9 +336,9 @@ function getAnuitasBlueprint(
       },
     ];
 
-    if (tier === 'LOTS') return pickByIdx(lotsItems, variantIdx);
-    if (tier === 'MOTS') return pickByIdx(motsItems, variantIdx);
-    return pickByIdx(hotsItems, variantIdx);
+    if (tier === 'LOTS') return pickByIndicator(lotsItems, variantIdx, indikator);
+    if (tier === 'MOTS') return pickByIndicator(motsItems, variantIdx, indikator);
+    return pickByIndicator(hotsItems, variantIdx, indikator);
   }
 
   if (type === 'JAWABAN_SINGKAT') {
@@ -326,7 +394,7 @@ function getAnuitasBlueprint(
         pembahasanHint: 'b₁ = 5% × 24.000.000 = 1.200.000 → a₁ = 4.000.000 − 1.200.000 = Rp2.800.000.',
       },
     ];
-    return pickByIdx(jsItems, variantIdx);
+    return pickByIndicator(jsItems, variantIdx, indikator);
   }
 
   if (type === 'MENJODOHKAN') {
@@ -390,7 +458,7 @@ function getAnuitasBlueprint(
         pembahasanHint: 'b₁ = 600.000 → a₁ = 2.000.000 → a₂ = 2.100.000 → b₂ = 500.000.',
       },
     ];
-    return pickByIdx(matchVariants, variantIdx);
+    return pickByIndicator(matchVariants, variantIdx, indikator);
   }
 
   // ESAY Anuitas
@@ -468,13 +536,14 @@ function getAnuitasBlueprint(
       pembahasanHint: 'M = Rp35.000.000, a₂ = Rp2.550.000, dan b₂ = Rp650.000.',
     },
   ];
-  return pickByIdx(esayItems, variantIdx);
+  return pickByIndicator(esayItems, variantIdx, indikator);
 }
 
 function getBungaMajemukBlueprint(
   tier: QuestionTier,
   type: QuestionType,
-  variantIdx: number
+  variantIdx: number,
+  indikator?: string
 ): CalculationBlueprint {
   if (type === 'PG') {
     const lotsItems = [
@@ -709,9 +778,9 @@ function getBungaMajemukBlueprint(
       },
     ];
 
-    if (tier === 'LOTS') return pickByIdx(lotsItems, variantIdx);
-    if (tier === 'MOTS') return pickByIdx(motsItems, variantIdx);
-    return pickByIdx(hotsItems, variantIdx);
+    if (tier === 'LOTS') return pickByIndicator(lotsItems, variantIdx, indikator);
+    if (tier === 'MOTS') return pickByIndicator(motsItems, variantIdx, indikator);
+    return pickByIndicator(hotsItems, variantIdx, indikator);
   }
 
   if (type === 'JAWABAN_SINGKAT') {
@@ -766,7 +835,7 @@ function getBungaMajemukBlueprint(
         pembahasanHint: 'M₂ = 8.000.000 × (1,05)² = Rp8.820.000.',
       },
     ];
-    return pickByIdx(jsItems, variantIdx);
+    return pickByIndicator(jsItems, variantIdx, indikator);
   }
 
   if (type === 'MENJODOHKAN') {
@@ -811,7 +880,7 @@ function getBungaMajemukBlueprint(
           'Bunga majemuk = Mₙ − M₀; untuk semesteran bagi suku bunga dengan 2 dan kali periode dengan 2.',
       },
     ];
-    return pickByIdx(matchVariants, variantIdx);
+    return pickByIndicator(matchVariants, variantIdx, indikator);
   }
 
   // ESAY Bunga Majemuk
@@ -888,7 +957,7 @@ function getBungaMajemukBlueprint(
       pembahasanHint: 'Bunga majemuk Rp2.050.000 lebih besar Rp50.000 dibanding bunga tunggal Rp2.000.000.',
     },
   ];
-  return pickByIdx(esayItems, variantIdx);
+  return pickByIndicator(esayItems, variantIdx, indikator);
 }
 
 // ============================================================================
@@ -899,7 +968,8 @@ function getMathExtraPgBlueprint(
   focusText: string,
   subtopic: string,
   tier: QuestionTier,
-  variantIdx: number
+  variantIdx: number,
+  indikator?: string
 ): CalculationBlueprint | null {
   if (focusText.includes('lingkaran') || focusText.includes('busur') || focusText.includes('juring') || focusText.includes('singgung')) {
     const items = [
@@ -946,7 +1016,7 @@ function getMathExtraPgBlueprint(
         pembahasanHint: 'Persamaan lingkaran pusat (0, 0) berjari-jari r adalah x² + y² = r² = 25.',
       },
     ];
-    return pickByIdx(items, variantIdx);
+    return pickByIndicator(items, variantIdx, indikator);
   }
 
   if (focusText.includes('limit')) {
@@ -988,7 +1058,7 @@ function getMathExtraPgBlueprint(
         pembahasanHint: 'Faktorkan (√x − 2)(√x + 2)/(√x − 2) = √x + 2 → √4 + 2 = 4.',
       },
     ];
-    return pickByIdx(items, variantIdx);
+    return pickByIndicator(items, variantIdx, indikator);
   }
 
   if (focusText.includes('turunan') || focusText.includes('diferensial')) {
@@ -1030,7 +1100,7 @@ function getMathExtraPgBlueprint(
         pembahasanHint: "f'(x) = 12x² − 6 → f''(x) = 24x.",
       },
     ];
-    return pickByIdx(items, variantIdx);
+    return pickByIndicator(items, variantIdx, indikator);
   }
 
   if (focusText.includes('integral')) {
@@ -1082,7 +1152,7 @@ function getMathExtraPgBlueprint(
         pembahasanHint: 'L = ∫₀³ x² dx = [⅓x³]₀³ = ⅓(27) = 9 satuan luas.',
       },
     ];
-    return pickByIdx(items, variantIdx);
+    return pickByIndicator(items, variantIdx, indikator);
   }
 
   if (focusText.includes('polinomial') || focusText.includes('suku banyak') || focusText.includes('kompleks')) {
@@ -1124,7 +1194,7 @@ function getMathExtraPgBlueprint(
         pembahasanHint: '|z| = √(6² + 8²) = √100 = 10.',
       },
     ];
-    return pickByIdx(items, variantIdx);
+    return pickByIndicator(items, variantIdx, indikator);
   }
 
   if (focusText.includes('transformasi') || focusText.includes('translasi') || focusText.includes('refleksi') || focusText.includes('rotasi') || focusText.includes('dilatasi')) {
@@ -1166,7 +1236,7 @@ function getMathExtraPgBlueprint(
         pembahasanHint: 'Total translasi T = (4, 2). (−2 + 4, 7 + 2) = (2, 9).',
       },
     ];
-    return pickByIdx(items, variantIdx);
+    return pickByIndicator(items, variantIdx, indikator);
   }
 
   if (focusText.includes('program linear') || focusText.includes('pertidaksamaan') || focusText.includes('spldv')) {
@@ -1208,7 +1278,7 @@ function getMathExtraPgBlueprint(
         pembahasanHint: '3(2) + 2y = 12 → 2y = 6 → y = 3.',
       },
     ];
-    return pickByIdx(items, variantIdx);
+    return pickByIndicator(items, variantIdx, indikator);
   }
 
   // Fallback Matematika PG tetap berupa soal hitungan (tidak pernah sekadar teori kosong)
@@ -1263,19 +1333,20 @@ function getMathExtraPgBlueprint(
       pembahasanHint: 'Lebar = (54 ÷ 2) − 15 = 12 cm. Luas = 15 × 12 = 180 cm².',
     },
   ];
-  return pickByIdx(mathFallbackItems, variantIdx);
+  return pickByIndicator(mathFallbackItems, variantIdx, indikator);
 }
 
 function getMathNonPgBlueprint(
   focusText: string,
   subtopic: string,
   type: QuestionType,
-  variantIdx: number
+  variantIdx: number,
+  indikator?: string
 ): CalculationBlueprint {
   // Jawaban Singkat Hitungan Matematika
   if (type === 'JAWABAN_SINGKAT') {
     if (focusText.includes('logaritma')) {
-      return pickByIdx(
+      return pickByIndicator(
         [
           { rumusan: 'Hitunglah nilai dari ²log 32 + ³log 9!', kunciSingkat: '7', pembahasanHint: '5 + 2 = 7.' },
           { rumusan: 'Berapakah hasil dari ²log 24 − ²log 3?', kunciSingkat: '3', pembahasanHint: '²log 8 = 3.' },
@@ -1284,11 +1355,12 @@ function getMathNonPgBlueprint(
           { rumusan: 'Hitunglah hasil dari ³log 5 · ⁵log 81!', kunciSingkat: '4', pembahasanHint: '³log 81 = 4.' },
           { rumusan: 'Berapakah nilai dari ⁴log 64?', kunciSingkat: '3', pembahasanHint: '4³ = 64.' },
         ],
-        variantIdx
+        variantIdx,
+        indikator
       );
     }
     if (focusText.includes('eksponen') || focusText.includes('pangkat') || focusText.includes('akar')) {
-      return pickByIdx(
+      return pickByIndicator(
         [
           { rumusan: 'Hitunglah hasil operasi dari 2⁴ × 2³ ÷ 2⁵!', kunciSingkat: '4', pembahasanHint: '2⁴⁺³⁻⁵ = 2² = 4.' },
           { rumusan: 'Berapakah nilai x yang memenuhi persamaan 3ˣ⁺¹ = 81?', kunciSingkat: '3', pembahasanHint: 'x + 1 = 4 → x = 3.' },
@@ -1297,11 +1369,12 @@ function getMathNonPgBlueprint(
           { rumusan: 'Suatu bakteri membelah dua setiap 20 menit. Jika awalnya 10 sel, berapakah jumlah bakteri setelah 1 jam?', kunciSingkat: '80 sel', pembahasanHint: '10 × 2³ = 80 sel.' },
           { rumusan: 'Berapakah hasil dari 5⁰ + 2⁻² × 16?', kunciSingkat: '5', pembahasanHint: '1 + (¼ × 16) = 1 + 4 = 5.' },
         ],
-        variantIdx
+        variantIdx,
+        indikator
       );
     }
     if (focusText.includes('barisan') || focusText.includes('deret')) {
-      return pickByIdx(
+      return pickByIndicator(
         [
           { rumusan: 'Diketahui barisan aritmetika 4, 9, 14, 19, .... Tentukan nilai suku ke-11!', kunciSingkat: '54', pembahasanHint: 'U₁₁ = 4 + 10(5) = 54.' },
           { rumusan: 'Hitunglah jumlah 10 suku pertama deret aritmetika 2 + 4 + 6 + ...!', kunciSingkat: '110', pembahasanHint: 'S₁₀ = 5(4 + 18) = 110.' },
@@ -1310,11 +1383,12 @@ function getMathNonPgBlueprint(
           { rumusan: 'Suku ke-3 barisan aritmetika adalah 12 dan suku ke-6 adalah 24. Berapakah beda barisan tersebut?', kunciSingkat: '4', pembahasanHint: '3b = 12 → b = 4.' },
           { rumusan: 'Berapakah jumlah 4 suku pertama deret geometri 2 + 6 + 18 + ...?', kunciSingkat: '80', pembahasanHint: '2 + 6 + 18 + 54 = 80.' },
         ],
-        variantIdx
+        variantIdx,
+        indikator
       );
     }
     if (focusText.includes('trigonometri') || focusText.includes('sudut')) {
-      return pickByIdx(
+      return pickByIndicator(
         [
           { rumusan: 'Hitunglah nilai dari 2 · sin 30° + cos 0°!', kunciSingkat: '2', pembahasanHint: '2(½) + 1 = 2.' },
           { rumusan: 'Jika sin α = 3/5 (kuadran I), berapakah nilai cos α?', kunciSingkat: '4/5', pembahasanHint: 'Tripel (3, 4, 5) → 4/5.' },
@@ -1323,11 +1397,12 @@ function getMathNonPgBlueprint(
           { rumusan: 'Ubahlah besar sudut 2/3 π radian ke dalam satuan derajat!', kunciSingkat: '120°', pembahasanHint: '(2/3) × 180° = 120°.' },
           { rumusan: 'Berapakah nilai dari sin 150° + cos 60°?', kunciSingkat: '1', pembahasanHint: '0,5 + 0,5 = 1.' },
         ],
-        variantIdx
+        variantIdx,
+        indikator
       );
     }
     if (focusText.includes('kuadrat') || focusText.includes('spltv') || focusText.includes('komposisi') || focusText.includes('invers')) {
-      return pickByIdx(
+      return pickByIndicator(
         [
           { rumusan: 'Hitunglah nilai diskriminan persamaan kuadrat x² − 5x + 6 = 0!', kunciSingkat: '1', pembahasanHint: 'D = 25 − 24 = 1.' },
           { rumusan: 'Diketahui f(x) = 2x + 3 dan g(x) = x − 4. Hitunglah nilai (f ∘ g)(6)!', kunciSingkat: '7', pembahasanHint: 'g(6) = 2 → f(2) = 7.' },
@@ -1336,11 +1411,12 @@ function getMathNonPgBlueprint(
           { rumusan: 'Jika f(x) = 3x − 7, berapakah nilai f⁻¹(8)?', kunciSingkat: '5', pembahasanHint: '3x − 7 = 8 → x = 5.' },
           { rumusan: 'Jika x₁ dan x₂ akar-akar x² − 9x + 14 = 0, berapakah nilai x₁ · x₂?', kunciSingkat: '14', pembahasanHint: 'c/a = 14.' },
         ],
-        variantIdx
+        variantIdx,
+        indikator
       );
     }
     if (focusText.includes('statistika') || focusText.includes('peluang') || focusText.includes('kombinasi') || focusText.includes('permutasi') || focusText.includes('median')) {
-      return pickByIdx(
+      return pickByIndicator(
         [
           { rumusan: 'Hitunglah nilai rata-rata dari data: 70, 80, 75, 85, 90!', kunciSingkat: '80', pembahasanHint: '400 ÷ 5 = 80.' },
           { rumusan: 'Sebuah dadu bermata 6 dilempar sekali. Berapakah peluang muncul mata dadu lebih dari 4?', kunciSingkat: '1/3', pembahasanHint: '{5, 6} → 2/6 = 1/3.' },
@@ -1349,12 +1425,13 @@ function getMathNonPgBlueprint(
           { rumusan: 'Berapakah banyak susunan kata berbeda dari huruf-huruf "MATI"?', kunciSingkat: '24', pembahasanHint: '4! = 24.' },
           { rumusan: 'Peluang hujan hari ini adalah 0,35. Berapakah peluang hari ini tidak hujan?', kunciSingkat: '0,65', pembahasanHint: '1 − 0,35 = 0,65.' },
         ],
-        variantIdx
+        variantIdx,
+        indikator
       );
     }
 
     // General Math Jawaban Singkat
-    return pickByIdx(
+    return pickByIndicator(
       [
         { rumusan: `Pada materi ${subtopic}, jika diketahui f(x) = 4x − 3, berapakah nilai f(5)?`, kunciSingkat: '17', pembahasanHint: '4(5) − 3 = 17.' },
         { rumusan: `Tentukan nilai x yang memenuhi persamaan 5x − 7 = 2x + 11!`, kunciSingkat: '6', pembahasanHint: '3x = 18 → x = 6.' },
@@ -1363,14 +1440,15 @@ function getMathNonPgBlueprint(
         { rumusan: `Jika matriks A = [[5, 2], [3, 4]], berapakah nilai determinan matriks A?`, kunciSingkat: '14', pembahasanHint: '(5×4) − (2×3) = 14.' },
         { rumusan: `Hitunglah panjang vektor v = (6, 8)!`, kunciSingkat: '10', pembahasanHint: '√(6² + 8²) = 10.' },
       ],
-      variantIdx
+      variantIdx,
+      indikator
     );
   }
 
   // MENJODOHKAN Hitungan Matematika
   if (type === 'MENJODOHKAN') {
     if (focusText.includes('eksponen') || focusText.includes('logaritma') || focusText.includes('akar')) {
-      return pickByIdx(
+      return pickByIndicator(
         [
           {
             rumusan: 'Pasangkanlah bentuk operasi perpangkatan & logaritma di kolom kiri dengan hasil hitungnya di kolom kanan!',
@@ -1391,11 +1469,12 @@ function getMathNonPgBlueprint(
             pembahasanHint: '2⁴=16 → x=3; 3²=9; 2x=3 → x=1,5.',
           },
         ],
-        variantIdx
+        variantIdx,
+        indikator
       );
     }
     if (focusText.includes('barisan') || focusText.includes('deret')) {
-      return pickByIdx(
+      return pickByIndicator(
         [
           {
             rumusan: 'Pasangkanlah soal hitungan barisan & deret di kolom kiri dengan hasil penyelesaiannya di kolom kanan!',
@@ -1416,7 +1495,8 @@ function getMathNonPgBlueprint(
             pembahasanHint: '1+3+5+7+9 = 25; (19−7)/3 = 4; 12/4 = 3.',
           },
         ],
-        variantIdx
+        variantIdx,
+        indikator
       );
     }
     if (focusText.includes('trigonometri') || focusText.includes('sudut')) {
@@ -1430,7 +1510,7 @@ function getMathNonPgBlueprint(
         pembahasanHint: '½+½=1; √3 × ½√3 = 3/2 = 1,5; 1+1=2.',
       };
     }
-    return pickByIdx(
+    return pickByIndicator(
       [
         {
           rumusan: `Pasangkanlah soal hitungan terkait ${subtopic} pada kolom kiri dengan hasil yang benar di kolom kanan!`,
@@ -1451,13 +1531,14 @@ function getMathNonPgBlueprint(
           pembahasanHint: '(4×3)−(1×2)=10; √(9+16)=5; (5×4)/2=10.',
         },
       ],
-      variantIdx
+      variantIdx,
+      indikator
     );
   }
 
   // ESAY Hitungan Matematika
   if (focusText.includes('eksponen') || focusText.includes('logaritma')) {
-    return pickByIdx(
+    return pickByIndicator(
       [
         {
           rumusan: 'Sebuah koloni bakteri berjumlah 100 sel membelah menjadi dua kali lipat setiap 30 menit. Hitunglah banyak bakteri setelah 2,5 jam dan tuliskan langkah perhitungannya!',
@@ -1487,12 +1568,13 @@ function getMathNonPgBlueprint(
           pembahasanHint: 'Hasil akhirnya adalah 2a + b + 3.',
         },
       ],
-      variantIdx
+      variantIdx,
+      indikator
     );
   }
 
   if (focusText.includes('barisan') || focusText.includes('deret')) {
-    return pickByIdx(
+    return pickByIndicator(
       [
         {
           rumusan: 'Sebuah aula pertunjukan memiliki 12 baris kursi. Baris pertama terdapat 18 kursi dan setiap baris berikutnya selalu bertambah 4 kursi. Hitunglah banyak kursi pada baris ke-12 dan jumlah seluruh kursi dalam aula!',
@@ -1522,12 +1604,13 @@ function getMathNonPgBlueprint(
           pembahasanHint: 'Rasio r = 2 dan panjang tali mula-mula = 124 cm.',
         },
       ],
-      variantIdx
+      variantIdx,
+      indikator
     );
   }
 
   if (focusText.includes('trigonometri') || focusText.includes('sudut')) {
-    return pickByIdx(
+    return pickByIndicator(
       [
         {
           rumusan: 'Seorang siswa berdiri sejauh 20 meter dari kaki sebuah menara dan melihat puncak menara dengan sudut elevasi 45°. Jika tinggi mata siswa dari tanah 1,6 meter, hitunglah tinggi menara tersebut!',
@@ -1548,12 +1631,13 @@ function getMathNonPgBlueprint(
           pembahasanHint: 'AC = 10 cm; sin A = 3/5, cos A = 4/5, tan A = 3/4.',
         },
       ],
-      variantIdx
+      variantIdx,
+      indikator
     );
   }
 
   // Fallback Esai Matematika tetap berupa soal perhitungan langkah demi langkah
-  return pickByIdx(
+  return pickByIndicator(
     [
       {
         rumusan: `Diberikan fungsi kuadrat f(x) = x² − 6x + 5 terkait ${subtopic}. Tentukanlah: (a) titik potong sumbu X, (b) titik potong sumbu Y, dan (c) koordinat titik puncaknya!`,
@@ -1583,7 +1667,8 @@ function getMathNonPgBlueprint(
         pembahasanHint: 'Mean = 80, Median = 80, Ragam ≈ 41,67.',
       },
     ],
-    variantIdx
+    variantIdx,
+    indikator
   );
 }
 
@@ -1595,11 +1680,12 @@ function getFisikaBlueprint(
   focusText: string,
   tier: QuestionTier,
   type: QuestionType,
-  variantIdx: number
+  variantIdx: number,
+  indikator?: string
 ): CalculationBlueprint {
   if (type === 'PG') {
     if (focusText.includes('ukur') || focusText.includes('besaran') || focusText.includes('satuan') || focusText.includes('angka penting') || focusText.includes('sorong')) {
-      return pickByIdx(
+      return pickByIndicator(
         [
           {
             rumusan: 'Sebuah benda bergerak dengan kecepatan 72 km/jam. Nilai kecepatan tersebut jika dinyatakan dalam satuan SI (m/s) adalah ....',
@@ -1638,12 +1724,13 @@ function getFisikaBlueprint(
             pembahasanHint: 'V = 0,5 × 0,2 × 0,1 = 0,01 m³.',
           },
         ],
-        variantIdx
+        variantIdx,
+        indikator
       );
     }
 
     if (focusText.includes('fluida') || focusText.includes('tekanan') || focusText.includes('pascal') || focusText.includes('archimedes') || focusText.includes('bernoulli')) {
-      return pickByIdx(
+      return pickByIndicator(
         [
           {
             rumusan: 'Sebuah pompa hidrolik memiliki luas penampang kecil A₁ = 10 cm² dan penampang besar A₂ = 100 cm². Jika gaya tekan F₁ = 50 N, gaya angkat F₂ yang dihasilkan adalah ....',
@@ -1682,12 +1769,13 @@ function getFisikaBlueprint(
             pembahasanHint: 'P = F ÷ A = 400 ÷ 0,05 = 8.000 Pa.',
           },
         ],
-        variantIdx
+        variantIdx,
+        indikator
       );
     }
 
     if (focusText.includes('listrik') || focusText.includes('rangkaian') || focusText.includes('ohm') || focusText.includes('hambatan') || focusText.includes('magnet')) {
-      return pickByIdx(
+      return pickByIndicator(
         [
           {
             rumusan: 'Sebuah penghantar berhambatan 12 Ω dihubungkan pada tegangan 24 Volt. Kuat arus listrik yang mengalir adalah ....',
@@ -1726,12 +1814,13 @@ function getFisikaBlueprint(
             pembahasanHint: 'F = B · I · L = 0,4 × 5 × 2 = 4 N.',
           },
         ],
-        variantIdx
+        variantIdx,
+        indikator
       );
     }
 
     if (focusText.includes('suhu') || focusText.includes('kalor') || focusText.includes('termodinamika') || focusText.includes('gas')) {
-      return pickByIdx(
+      return pickByIndicator(
         [
           {
             rumusan: 'Air bermassa 2 kg dipanaskan dari suhu 20°C menjadi 70°C (kalor jenis air c = 4.200 J/kg°C). Kalor yang dibutuhkan adalah ....',
@@ -1770,12 +1859,13 @@ function getFisikaBlueprint(
             pembahasanHint: 'ΔU = Q − W = 800 − 300 = 500 J.',
           },
         ],
-        variantIdx
+        variantIdx,
+        indikator
       );
     }
 
     if (focusText.includes('gelombang') || focusText.includes('bunyi') || focusText.includes('cahaya') || focusText.includes('optik')) {
-      return pickByIdx(
+      return pickByIndicator(
         [
           {
             rumusan: 'Sebuah gelombang merambat dengan frekuensi 50 Hz dan panjang gelombang 4 meter. Cepat rambat gelombang tersebut adalah ....',
@@ -1814,7 +1904,8 @@ function getFisikaBlueprint(
             pembahasanHint: "M = |s'/s| = 60/20 = 3 kali.",
           },
         ],
-        variantIdx
+        variantIdx,
+        indikator
       );
     }
 
@@ -1870,12 +1961,12 @@ function getFisikaBlueprint(
       },
     ];
     return tier === 'HOTS'
-      ? pickByIdx(generalPhysicsItems, variantIdx + 1)
-      : pickByIdx(generalPhysicsItems, variantIdx);
+      ? pickByIndicator(generalPhysicsItems, variantIdx + 1, indikator)
+      : pickByIndicator(generalPhysicsItems, variantIdx, indikator);
   }
 
   if (type === 'JAWABAN_SINGKAT') {
-    return pickByIdx(
+    return pickByIndicator(
       [
         { rumusan: 'Sebuah benda bermassa 4 kg didorong dengan gaya 24 N pada bidang licin. Berapakah percepatan benda (dalam m/s²)?', kunciSingkat: '6 m/s²', pembahasanHint: 'a = 24 ÷ 4 = 6 m/s².' },
         { rumusan: 'Benda bermassa 2 kg berada di ketinggian 10 m (g = 10 m/s²). Berapakah energi potensialnya?', kunciSingkat: '200 Joule', pembahasanHint: 'Eₚ = 2 × 10 × 10 = 200 J.' },
@@ -1884,12 +1975,13 @@ function getFisikaBlueprint(
         { rumusan: 'Ubahlah kecepatan 36 km/jam ke dalam satuan m/s!', kunciSingkat: '10 m/s', pembahasanHint: '36.000 ÷ 3.600 = 10 m/s.' },
         { rumusan: 'Gaya 50 N memindahkan peti sejauh 6 m searah gaya. Berapakah usaha yang dilakukan?', kunciSingkat: '300 Joule', pembahasanHint: 'W = 50 × 6 = 300 J.' },
       ],
-      variantIdx
+      variantIdx,
+      indikator
     );
   }
 
   if (type === 'MENJODOHKAN') {
-    return pickByIdx(
+    return pickByIndicator(
       [
         {
           rumusan: 'Pasangkanlah soal perhitungan fisika di kolom kiri dengan hasil nilainya yang tepat di kolom kanan!',
@@ -1910,12 +2002,13 @@ function getFisikaBlueprint(
           pembahasanHint: '54/3,6=15; V=8×3=24; P=1000×10×2=20.000.',
         },
       ],
-      variantIdx
+      variantIdx,
+      indikator
     );
   }
 
   // ESAY Fisika
-  return pickByIdx(
+  return pickByIndicator(
     [
       {
         rumusan: 'Sebuah benda bermassa 4 kg mula-mula diam, lalu ditarik gaya mendatar konstan 20 N di atas lantai licin selama 6 detik. Hitunglah percepatan benda, kecepatan akhirnya, dan energi kinetik pada detik ke-6!',
@@ -1945,7 +2038,8 @@ function getFisikaBlueprint(
         pembahasanHint: 'Kalor = 420.000 J dan waktu = 420 detik (7 menit).',
       },
     ],
-    variantIdx
+    variantIdx,
+    indikator
   );
 }
 
@@ -1956,11 +2050,12 @@ function getFisikaBlueprint(
 function getKimiaBlueprint(
   focusText: string,
   type: QuestionType,
-  variantIdx: number
+  variantIdx: number,
+  indikator?: string
 ): CalculationBlueprint {
   if (type === 'PG') {
     if (focusText.includes('asam') || focusText.includes('basa') || focusText.includes('ph') || focusText.includes('titrasi') || focusText.includes('penyangga') || focusText.includes('hidrolisis')) {
-      return pickByIdx(
+      return pickByIndicator(
         [
           {
             rumusan: 'Nilai pH dari larutan asam kuat HCl 0,01 M adalah ....',
@@ -1987,11 +2082,12 @@ function getKimiaBlueprint(
             pembahasanHint: '[H⁺] = √(10⁻⁵ × 10⁻¹) = 10⁻³ → pH = 3.',
           },
         ],
-        variantIdx
+        variantIdx,
+        indikator
       );
     }
 
-    return pickByIdx(
+    return pickByIndicator(
       [
         {
           rumusan: 'Massa molekul relatif (Mᵣ) senyawa glukosa C₆H₁₂O₆ (Aᵣ C = 12, H = 1, O = 16) adalah ....',
@@ -2030,19 +2126,21 @@ function getKimiaBlueprint(
           pembahasanHint: '12 + 16 + 2(14) + 4(1) = 60.',
         },
       ],
-      variantIdx
+      variantIdx,
+      indikator
     );
   }
 
   if (type === 'JAWABAN_SINGKAT') {
-    return pickByIdx(
+    return pickByIndicator(
       [
         { rumusan: 'Hitunglah massa molekul relatif (Mᵣ) dari H₂SO₄ (Aᵣ H = 1, S = 32, O = 16)!', kunciSingkat: '98', pembahasanHint: '2(1) + 32 + 4(16) = 98.' },
         { rumusan: 'Berapakah pH dari larutan HNO₃ 0,001 M?', kunciSingkat: '3', pembahasanHint: '[H⁺] = 10⁻³ → pH = 3.' },
         { rumusan: 'Hitunglah jumlah mol dari 9 gram air H₂O (Mᵣ = 18)!', kunciSingkat: '0,5 mol', pembahasanHint: '9 ÷ 18 = 0,5 mol.' },
         { rumusan: 'Berapakah molaritas 11,7 gram NaCl (Mᵣ = 58,5) dalam 1 liter larutan?', kunciSingkat: '0,2 M', pembahasanHint: 'n = 0,2 mol → M = 0,2 M.' },
       ],
-      variantIdx
+      variantIdx,
+      indikator
     );
   }
 
@@ -2058,7 +2156,7 @@ function getKimiaBlueprint(
     };
   }
 
-  return pickByIdx(
+  return pickByIndicator(
     [
       {
         rumusan: 'Sebanyak 6 gram urea CO(NH₂)₂ (Mᵣ = 60) dilarutkan dalam air hingga volume 250 mL. Hitunglah jumlah mol urea serta molaritas larutan yang terbentuk!',
@@ -2079,7 +2177,8 @@ function getKimiaBlueprint(
         pembahasanHint: 'Konsentrasi larutan NaOH adalah 0,1 M.',
       },
     ],
-    variantIdx
+    variantIdx,
+    indikator
   );
 }
 
@@ -2090,11 +2189,12 @@ function getKimiaBlueprint(
 function getEkonomiBlueprint(
   focusText: string,
   type: QuestionType,
-  variantIdx: number
+  variantIdx: number,
+  indikator?: string
 ): CalculationBlueprint {
   if (type === 'PG') {
     if (focusText.includes('akuntansi') || focusText.includes('jurnal') || focusText.includes('neraca') || focusText.includes('bep') || focusText.includes('hpp')) {
-      return pickByIdx(
+      return pickByIndicator(
         [
           {
             rumusan: 'Sebuah perusahaan memiliki total aset Rp120.000.000 dan total utang Rp45.000.000. Besar modal (ekuitas) perusahaan tersebut adalah ....',
@@ -2115,12 +2215,13 @@ function getEkonomiBlueprint(
             pembahasanHint: 'Laba = Pendapatan − Beban = 25.000.000 − 16.500.000 = Rp8.500.000.',
           },
         ],
-        variantIdx
+        variantIdx,
+        indikator
       );
     }
 
     if (focusText.includes('pendapatan nasional') || focusText.includes('gdp') || focusText.includes('inflasi') || focusText.includes('pertumbuhan')) {
-      return pickByIdx(
+      return pickByIndicator(
         [
           {
             rumusan: 'Diketahui PDB (GDP) riil suatu negara tahun 2024 adalah Rp2.000 triliun dan tahun 2025 naik menjadi Rp2.120 triliun. Laju pertumbuhan ekonomi tahun 2025 adalah ....',
@@ -2141,11 +2242,12 @@ function getEkonomiBlueprint(
             pembahasanHint: 'Y = C + I + G + (X − M) = 400 + 150 + 200 + (120 − 70) = 800 miliar.',
           },
         ],
-        variantIdx
+        variantIdx,
+        indikator
       );
     }
 
-    return pickByIdx(
+    return pickByIndicator(
       [
         {
           rumusan: 'Diketahui fungsi permintaan Qd = 40 − 2P dan fungsi penawaran Qs = −20 + 3P. Harga keseimbangan pasar (P) adalah ....',
@@ -2166,18 +2268,20 @@ function getEkonomiBlueprint(
           pembahasanHint: 'Biaya peluang adalah alternatif terbaik yang dikorbankan, yaitu Rp3.800.000.',
         },
       ],
-      variantIdx
+      variantIdx,
+      indikator
     );
   }
 
   if (type === 'JAWABAN_SINGKAT') {
-    return pickByIdx(
+    return pickByIndicator(
       [
         { rumusan: 'Jika fungsi permintaan Qd = 50 − 2P dan penawaran Qs = 10 + 2P, berapakah harga keseimbangan pasar (P)?', kunciSingkat: '10', pembahasanHint: '4P = 40 → P = 10.' },
         { rumusan: 'Perusahaan memiliki aset Rp90.000.000 dan modal Rp55.000.000. Berapakah total utangnya?', kunciSingkat: 'Rp35.000.000', pembahasanHint: '90 jt − 55 jt = Rp35.000.000.' },
         { rumusan: 'Biaya tetap Rp4.000.000, biaya variabel Rp15.000/unit, dan harga jual Rp25.000/unit. Berapakah BEP unitnya?', kunciSingkat: '400 unit', pembahasanHint: '4.000.000 ÷ 10.000 = 400 unit.' },
       ],
-      variantIdx
+      variantIdx,
+      indikator
     );
   }
 
@@ -2193,7 +2297,7 @@ function getEkonomiBlueprint(
     };
   }
 
-  return pickByIdx(
+  return pickByIndicator(
     [
       {
         rumusan: 'Diketahui fungsi permintaan Qd = 60 − 2P dan fungsi penawaran Qs = −15 + 3P. Hitunglah harga keseimbangan (Pe) dan jumlah keseimbangan (Qe) pasar!',
@@ -2214,7 +2318,8 @@ function getEkonomiBlueprint(
         pembahasanHint: 'BEP = 400 unit atau Rp20.000.000.',
       },
     ],
-    variantIdx
+    variantIdx,
+    indikator
   );
 }
 
@@ -2224,10 +2329,11 @@ function getEkonomiBlueprint(
 
 function getInformatikaBlueprint(
   type: QuestionType,
-  variantIdx: number
+  variantIdx: number,
+  indikator?: string
 ): CalculationBlueprint {
   if (type === 'PG') {
-    return pickByIdx(
+    return pickByIndicator(
       [
         {
           rumusan: 'Hasil konversi bilangan biner 10110₂ ke dalam sistem bilangan desimal adalah ....',
@@ -2254,16 +2360,18 @@ function getInformatikaBlueprint(
           pembahasanHint: 'log₂(64) + 1 = 6 + 1 = 7 langkah maksimum.',
         },
       ],
-      variantIdx
+      variantIdx,
+      indikator
     );
   }
   if (type === 'JAWABAN_SINGKAT') {
-    return pickByIdx(
+    return pickByIndicator(
       [
         { rumusan: 'Ubahlah bilangan biner 1101₂ menjadi bilangan desimal!', kunciSingkat: '13', pembahasanHint: '8 + 4 + 0 + 1 = 13.' },
         { rumusan: 'Ubahlah bilangan desimal 25₁₀ menjadi bilangan biner!', kunciSingkat: '11001', pembahasanHint: '16 + 8 + 1 = 25 → 11001₂.' },
       ],
-      variantIdx
+      variantIdx,
+      indikator
     );
   }
   if (type === 'MENJODOHKAN') {
@@ -2301,12 +2409,34 @@ export function buildCalculationBlueprint(params: {
   tier: QuestionTier;
   type: QuestionType;
   variantIdx: number;
+  indikator?: string;
 }): CalculationBlueprint | null {
-  const { domain, babTitle, scope, subtopic, tier, type, variantIdx } = params;
+  const { domain, babTitle, scope, subtopic, tier, type, variantIdx, indikator } = params;
   const subLower = subtopic.toLowerCase();
-  const focusText = `${subLower} ${babTitle} ${scope}`.toLowerCase();
+  const indLower = (indikator || '').toLowerCase();
+  const focusText = `${indLower} ${subLower} ${babTitle} ${scope}`.toLowerCase();
 
   if (domain === 'MATEMATIKA') {
+    const indHasAnuitas =
+      indLower.includes('anuitas') ||
+      indLower.includes('angsuran') ||
+      indLower.includes('cicilan') ||
+      indLower.includes('sisa pinjaman') ||
+      indLower.includes('pinjaman');
+    const indHasBunga =
+      indLower.includes('bunga majemuk') ||
+      indLower.includes('bunga tunggal') ||
+      indLower.includes('tabungan') ||
+      indLower.includes('deposito') ||
+      indLower.includes('modal awal');
+
+    if (indHasAnuitas && !indHasBunga) {
+      return getAnuitasBlueprint(tier, type, variantIdx, indikator);
+    }
+    if (indHasBunga && !indHasAnuitas) {
+      return getBungaMajemukBlueprint(tier, type, variantIdx, indikator);
+    }
+
     const isAnuitas =
       subLower.includes('anuitas') ||
       subLower.includes('angsuran') ||
@@ -2321,10 +2451,10 @@ export function buildCalculationBlueprint(params: {
       subLower.includes('investasi');
 
     if (isAnuitas) {
-      return getAnuitasBlueprint(tier, type, variantIdx);
+      return getAnuitasBlueprint(tier, type, variantIdx, indikator);
     }
     if (isBunga) {
-      return getBungaMajemukBlueprint(tier, type, variantIdx);
+      return getBungaMajemukBlueprint(tier, type, variantIdx, indikator);
     }
     // Jika subtopic belum spesifik tapi Bab/lingkup memuat anuitas dan bunga majemuk
     if (
@@ -2332,36 +2462,36 @@ export function buildCalculationBlueprint(params: {
       (focusText.includes('bunga') || focusText.includes('majemuk'))
     ) {
       return Math.abs(variantIdx) % 2 === 0
-        ? getAnuitasBlueprint(tier, type, variantIdx)
-        : getBungaMajemukBlueprint(tier, type, variantIdx);
+        ? getAnuitasBlueprint(tier, type, variantIdx, indikator)
+        : getBungaMajemukBlueprint(tier, type, variantIdx, indikator);
     }
     if (focusText.includes('anuitas')) {
-      return getAnuitasBlueprint(tier, type, variantIdx);
+      return getAnuitasBlueprint(tier, type, variantIdx, indikator);
     }
     if (focusText.includes('bunga majemuk') || focusText.includes('bunga tunggal')) {
-      return getBungaMajemukBlueprint(tier, type, variantIdx);
+      return getBungaMajemukBlueprint(tier, type, variantIdx, indikator);
     }
 
     if (type !== 'PG') {
-      return getMathNonPgBlueprint(focusText, subtopic, type, variantIdx);
+      return getMathNonPgBlueprint(focusText, subtopic, type, variantIdx, indikator);
     }
-    return getMathExtraPgBlueprint(focusText, subtopic, tier, variantIdx);
+    return getMathExtraPgBlueprint(focusText, subtopic, tier, variantIdx, indikator);
   }
 
   if (domain === 'FISIKA') {
-    return getFisikaBlueprint(focusText, tier, type, variantIdx);
+    return getFisikaBlueprint(focusText, tier, type, variantIdx, indikator);
   }
 
   if (domain === 'KIMIA') {
-    return getKimiaBlueprint(focusText, type, variantIdx);
+    return getKimiaBlueprint(focusText, type, variantIdx, indikator);
   }
 
   if (domain === 'EKONOMI') {
-    return getEkonomiBlueprint(focusText, type, variantIdx);
+    return getEkonomiBlueprint(focusText, type, variantIdx, indikator);
   }
 
   if (domain === 'INFORMATIKA') {
-    return getInformatikaBlueprint(type, variantIdx);
+    return getInformatikaBlueprint(type, variantIdx, indikator);
   }
 
   return null;

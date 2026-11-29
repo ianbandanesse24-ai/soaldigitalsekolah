@@ -124,3 +124,81 @@ export function measureImageForPdf(
     img.src = src;
   });
 }
+
+export function sanitizeSvgMarkup(rawSvg?: string): string {
+  const trimmed = String(rawSvg || '').trim();
+  const match = trimmed.match(/<svg[\s\S]*?<\/svg>/i);
+  if (!match) return '';
+
+  let svg = match[0]
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript\s*:/gi, '');
+
+  if (!/xmlns\s*=/i.test(svg)) {
+    svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+  return svg;
+}
+
+export function svgStringToDataUrl(rawSvg: string): string {
+  const clean = sanitizeSvgMarkup(rawSvg);
+  if (!clean) return '';
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(clean)}`;
+}
+
+export async function svgStringToPngDataUrl(rawSvg: string): Promise<string | null> {
+  const svgDataUrl = svgStringToDataUrl(rawSvg);
+  if (!svgDataUrl) return null;
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const w = Math.max(320, img.naturalWidth || img.width || 520);
+      const h = Math.max(200, img.naturalHeight || img.height || 320);
+      try {
+        const scale = 2;
+        const canvas = document.createElement('canvas');
+        canvas.width = w * scale;
+        canvas.height = h * scale;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(svgDataUrl);
+          return;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.scale(scale, scale);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/png'));
+      } catch {
+        resolve(svgDataUrl);
+      }
+    };
+    img.onerror = () => resolve(svgDataUrl);
+    img.src = svgDataUrl;
+  });
+}
+
+export async function resolveQuestionImageForExport(q: {
+  gambarUrl?: string;
+  kodeSvg?: string;
+  jenisGambar?: string;
+}): Promise<string | null> {
+  if (q.kodeSvg && (q.jenisGambar === 'svg' || !q.gambarUrl)) {
+    const png = await svgStringToPngDataUrl(q.kodeSvg);
+    if (png) return png;
+  }
+
+  const url = (q.gambarUrl || '').trim();
+  if (!url) return null;
+
+  if (/^data:image\/svg\+xml/i.test(url)) {
+    const payload = await measureImageForPdf(url);
+    return payload?.dataUrl || url;
+  }
+
+  return url;
+}
+

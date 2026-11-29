@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   FileCheck2,
+  Loader2,
   Plus,
   RotateCcw,
   SlidersHorizontal,
@@ -20,6 +21,7 @@ import {
   UploadedFormatAcuan,
 } from '../types/exam';
 import { parseFormatAcuanFile } from '../utils/fileFormatParser';
+import { convertAsciiMathToUnicode } from '../utils/mathSymbols';
 
 interface FormatAcuanUploaderProps {
   title: string;
@@ -76,9 +78,41 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isParsing, setIsParsing] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showPreview, setShowPreview] = useState(false);
   const [showMapper, setShowMapper] = useState(false);
+
+  const handleTranscribeAcuan = async () => {
+    if (!acuan?.dataUrl) return;
+    setErrorMsg(null);
+    setIsTranscribing(true);
+    try {
+      const res = await fetch('/api/gemini/transcribe-acuan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dataUrl: acuan.dataUrl,
+          fileName: acuan.fileName,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Gagal mentranskripsi isi berkas acuan.');
+      }
+      const cleanText = convertAsciiMathToUnicode(String(data.text || '').trim());
+      onApplyAcuan({ ...acuan, rawText: cleanText }, columns);
+      setShowPreview(true);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Gagal membaca isi gambar/PDF acuan.'
+      );
+    } finally {
+      setIsTranscribing(false);
+    }
+  };
 
   const handleFile = async (file: File) => {
     setErrorMsg(null);
@@ -308,13 +342,32 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
       {/* Preview Dokumen Acuan */}
       {acuan && showPreview && (
         <div className="mt-4 border-t border-slate-200 pt-4">
-          <div className="flex items-center justify-between mb-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
             <h3 className="text-xs font-semibold text-slate-700">
               Pratinjau Dokumen Acuan: {acuan.fileName}
             </h3>
-            <span className="text-xs text-slate-500">
-              Gunakan sebagai referensi langsung saat menyusun struktur
-            </span>
+            <div className="flex items-center gap-2">
+              {acuan.dataUrl && (
+                <button
+                  type="button"
+                  disabled={isTranscribing}
+                  onClick={handleTranscribeAcuan}
+                  className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-60"
+                >
+                  {isTranscribing ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3 w-3" />
+                  )}
+                  {isTranscribing
+                    ? 'Membaca Tabel & Rumus...'
+                    : 'Transkripsi Tabel & Rumus (Unicode)'}
+                </button>
+              )}
+              <span className="text-xs text-slate-500">
+                Gunakan sebagai referensi langsung saat menyusun struktur
+              </span>
+            </div>
           </div>
 
           {acuan.dataUrl && acuan.fileType === 'PDF' ? (
@@ -372,6 +425,16 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
             <pre className="max-h-60 overflow-auto rounded border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-700 whitespace-pre-wrap">
               {acuan.rawText || 'Tidak ada pratinjau teks yang tersedia untuk berkas ini.'}
             </pre>
+          )}
+          {acuan.dataUrl && acuan.rawText && (
+            <div className="mt-3 rounded border border-slate-200 bg-slate-50 p-3">
+              <p className="mb-1.5 text-[11px] font-semibold text-slate-700">
+                Hasil Transkripsi Tabel &amp; Rumus (Unicode):
+              </p>
+              <pre className="max-h-60 overflow-auto font-mono text-xs text-slate-800 whitespace-pre-wrap">
+                {acuan.rawText}
+              </pre>
+            </div>
           )}
         </div>
       )}

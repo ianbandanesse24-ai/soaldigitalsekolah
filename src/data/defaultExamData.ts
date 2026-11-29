@@ -278,12 +278,6 @@ export function createEmptyQuestion(
     isAutoDraft: true,
   };
 
-  baseQuestion.indikator = generateSmartIndikatorAbcd(
-    baseQuestion,
-    tempMeta,
-    chosenTp
-  );
-
   return generateSmartDraftContentForQuestion(
     baseQuestion,
     tempMeta,

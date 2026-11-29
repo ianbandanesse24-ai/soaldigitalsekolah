@@ -8,6 +8,7 @@ import {
   FileText,
   Plus,
   Printer,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import {
@@ -39,19 +40,19 @@ import {
   normalizeCustomFieldKey,
 } from '../utils/autoFillAcuan';
 import {
-  buildDocumentSignatureHtml,
   downloadKartuSoalExcel,
   downloadKartuSoalPdf,
+  downloadKartuSoalWord,
   downloadTemplateAcuanKartuSoal,
-  downloadWordDocument,
-  escapeHtml,
   resolveQuestionFieldValue,
 } from '../utils/exportHelpers';
+import { regenerateQuestionImage } from '../utils/aiQuestionGenerator';
 import { useMathFieldEditor } from '../hooks/useMathFieldEditor';
 import { DocumentSignatureBlock } from './DocumentSignatureBlock';
 import { FormatAcuanUploader } from './FormatAcuanUploader';
 import { MathSymbolBar } from './MathSymbolBar';
 import { QuestionImageControl } from './QuestionImageControl';
+import { QuestionVisualDisplay } from './QuestionVisualDisplay';
 
 interface KartuSoalViewProps {
   metadata: ExamMetadata;
@@ -174,6 +175,30 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
     );
   };
 
+  const regenerateFromIndikator = (id: string) => {
+    const updated = questions.map((q) => {
+      if (q.id !== id) return q;
+      const prepared: QuestionItem = {
+        ...q,
+        isAutoDraft: true,
+        manualFields: {
+          ...(q.manualFields || {}),
+          indikator: Boolean(q.indikator?.trim()),
+        },
+      };
+      return generateSmartDraftContentForQuestion(
+        prepared,
+        metadata,
+        prepared.tujuanPembelajaran ||
+          generateDefaultTujuanPembelajaran(prepared, metadata),
+        true,
+        true,
+        Math.max(0, prepared.nomor - 1)
+      );
+    });
+    onUpdateQuestions(updated);
+  };
+
   const handleToggleOptionE = (q: QuestionItem) => {
     const nextUseE = !q.useOptionE;
     updateQuestion(q.id, {
@@ -203,29 +228,6 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
     });
   };
 
-  const renderRumusanHtml = (q: QuestionItem) => {
-    let extra = '';
-    if (q.type === 'PG') {
-      const keys = (['A', 'B', 'C', 'D', ...(q.useOptionE ? ['E'] : [])] as const);
-      extra = `<div style="margin-top:6pt;">${keys
-        .map(
-          (k) =>
-            `<div>${k}. ${escapeHtml(q.opsiPg[k as 'A' | 'B' | 'C' | 'D' | 'E'])}</div>`
-        )
-        .join('')}</div>`;
-    } else if (q.type === 'MENJODOHKAN') {
-      extra = `<table style="margin-top:6pt;"><thead><tr><th>Kolom A (Premis)</th><th>Kolom B (Pasangan)</th></tr></thead><tbody>${q.pasanganMenjodohkan
-        .map(
-          (p, i) =>
-            `<tr><td>${i + 1}. ${escapeHtml(p.premise)}</td><td>${escapeHtml(
-              p.match
-            )}</td></tr>`
-        )
-        .join('')}</tbody></table>`;
-    }
-    return `<p>${escapeHtml(q.rumusanSoal)}</p>${extra}`;
-  };
-
   const handleExportPdf = async () => {
     setExportError(null);
     setIsExportingPdf(true);
@@ -240,97 +242,15 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
     }
   };
 
-  const handleExportWord = () => {
-    const cardsHtml = questions
-      .map((q, idx) => {
-        const mappedRows = fields
-          .map(
-            (f) =>
-              `<tr><td style="width:32%; font-weight:bold; background:#f8fafc;">${escapeHtml(
-                f.headerLabel
-              )}</td><td>${escapeHtml(
-                resolveQuestionFieldValue(q, metadata, f)
-              )}</td></tr>`
-          )
-          .join('');
-
-        const kunciText = resolveQuestionFieldValue(q, metadata, {
-          id: 'k',
-          headerLabel: 'Kunci',
-          mappedField: 'kunci',
-        });
-
-        const cpReg =
-          metadata.cpAcuanRegulasi ||
-          analyzeCpForSubjectAndPhase(metadata.mataPelajaran, metadata.fase)
-            .regulationShort;
-
-        return `
-          <div class="${idx > 0 ? 'page-break' : ''}">
-            <h3 style="text-align:center;">KARTU SOAL NOMOR ${q.nomor}</h3>
-            <p style="text-align:center; margin-bottom:10pt;">${escapeHtml(
-              metadata.namaSekolah
-            )} — ${escapeHtml(metadata.kurikulum)} · ${escapeHtml(cpReg)}</p>
-            <table>
-              <tr>
-                <td style="width:24%;"><strong>Mata Pelajaran</strong></td>
-                <td style="width:26%;">: ${escapeHtml(metadata.mataPelajaran)}</td>
-                <td style="width:22%;"><strong>Kurikulum</strong></td>
-                <td style="width:28%;">: ${escapeHtml(metadata.kurikulum)}</td>
-              </tr>
-              <tr>
-                <td><strong>Kelas / Fase</strong></td>
-                <td>: ${escapeHtml(metadata.kelas)} / ${escapeHtml(metadata.fase)}</td>
-                <td><strong>Tahun Ajaran</strong></td>
-                <td>: ${escapeHtml(metadata.tahunAjaran)}</td>
-              </tr>
-              <tr>
-                <td><strong>Bentuk Soal</strong></td>
-                <td>: ${escapeHtml(SHORT_LABEL_JENIS_SOAL[q.type])}</td>
-                <td><strong>Penyusun</strong></td>
-                <td>: ${escapeHtml(metadata.penyusun)}</td>
-              </tr>
-              <tr>
-                <td><strong>Tingkatan Soal</strong></td>
-                <td>: ${escapeHtml(
-                  q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif)
-                )} (${escapeHtml(q.levelKognitif)})</td>
-                <td><strong>Bobot Skor</strong></td>
-                <td>: ${q.bobot}</td>
-              </tr>
-            </table>
-            <table>
-              ${mappedRows}
-              <tr>
-                <td colspan="2" style="background:#f1f5f9; font-weight:bold;">RUMUSAN BUTIR SOAL (Nomor ${q.nomor})</td>
-              </tr>
-              <tr>
-                <td colspan="2">${renderRumusanHtml(q)}</td>
-              </tr>
-              <tr>
-                <td style="font-weight:bold; background:#f8fafc;">Kunci Jawaban / Pedoman Penskoran</td>
-                <td>${escapeHtml(kunciText)}</td>
-              </tr>
-              <tr>
-                <td style="font-weight:bold; background:#f8fafc;">Pembahasan</td>
-                <td>${escapeHtml(q.pembahasan || '-')}</td>
-              </tr>
-              <tr>
-                <td style="font-weight:bold; background:#f8fafc;">Catatan Telaah</td>
-                <td>${escapeHtml(q.catatanTelaah || '-')}</td>
-              </tr>
-            </table>
-          </div>
-        `;
-      })
-      .join('');
-
-    const safeSubject = metadata.mataPelajaran.replace(/[^a-zA-Z0-9]+/g, '_');
-    downloadWordDocument(
-      `Kartu_Soal_${safeSubject}.doc`,
-      `Kartu Soal ${metadata.mataPelajaran}`,
-      `${cardsHtml}${buildDocumentSignatureHtml(metadata)}`
-    );
+  const handleExportWord = async () => {
+    setExportError(null);
+    try {
+      await downloadKartuSoalWord(metadata, questions, fields);
+    } catch (err) {
+      setExportError(
+        err instanceof Error ? err.message : 'Gagal membuat berkas Word Kartu Soal.'
+      );
+    }
   };
 
   const renderFieldValueControl = (q: QuestionItem, f: ReferenceColumnDef) => {
@@ -828,22 +748,34 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
 
               {/* Kotak Rumusan Butir Soal */}
               <div className="mt-4 rounded-lg border border-slate-300 overflow-hidden print:rounded-none">
-                <div className="flex items-center justify-between border-b border-slate-300 bg-slate-100 px-3.5 py-2 print:bg-slate-50">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 bg-slate-100 px-3.5 py-2 print:bg-slate-50">
                   <span className="text-xs font-bold text-slate-900 uppercase">
                     Rumusan Butir Soal (Nomor {q.nomor})
                   </span>
-                  <span className="font-mono text-xs font-semibold text-slate-700 tabular-nums">
-                    Tingkatan {q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif)} · Level {q.levelKognitif} · Bobot {q.bobot}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => regenerateFromIndikator(q.id)}
+                      title="Buat atau perbarui butir soal mengikuti petunjuk Indikator Soal"
+                      className="no-print inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 transition-colors"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      Buat Soal Sesuai Indikator
+                    </button>
+                    <span className="font-mono text-xs font-semibold text-slate-700 tabular-nums">
+                      Tingkatan {q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif)} · Level {q.levelKognitif} · Bobot {q.bobot}
+                    </span>
+                  </div>
                 </div>
                 <div className="p-4 text-sm text-slate-900 space-y-3">
-                  {q.gambarUrl && q.gambarPosisi !== 'bawah' && (
-                    <div className="my-2 max-w-sm rounded-lg border border-slate-200 bg-white p-2">
-                      <img src={q.gambarUrl} alt={q.gambarKeterangan || `Gambar soal ${q.nomor}`} className="max-h-48 w-auto rounded object-contain mx-auto" />
-                      {q.gambarKeterangan && (
-                        <p className="mt-1 text-center text-xs text-slate-500 italic">{q.gambarKeterangan}</p>
-                      )}
-                    </div>
+                  {q.gambarPosisi !== 'bawah' && (
+                    <QuestionVisualDisplay
+                      questionNumber={q.nomor}
+                      gambarUrl={q.gambarUrl}
+                      kodeSvg={q.kodeSvg}
+                      jenisGambar={q.jenisGambar}
+                      gambarKeterangan={q.gambarKeterangan}
+                    />
                   )}
 
                   <textarea
@@ -859,22 +791,29 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                     className="w-full rounded-md border border-slate-200/80 p-2 text-sm text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none print:border-none print:p-0 print:resize-none"
                   />
 
-                  {q.gambarUrl && q.gambarPosisi === 'bawah' && (
-                    <div className="my-2 max-w-sm rounded-lg border border-slate-200 bg-white p-2">
-                      <img src={q.gambarUrl} alt={q.gambarKeterangan || `Gambar soal ${q.nomor}`} className="max-h-48 w-auto rounded object-contain mx-auto" />
-                      {q.gambarKeterangan && (
-                        <p className="mt-1 text-center text-xs text-slate-500 italic">{q.gambarKeterangan}</p>
-                      )}
-                    </div>
+                  {q.gambarPosisi === 'bawah' && (
+                    <QuestionVisualDisplay
+                      questionNumber={q.nomor}
+                      gambarUrl={q.gambarUrl}
+                      kodeSvg={q.kodeSvg}
+                      jenisGambar={q.jenisGambar}
+                      gambarKeterangan={q.gambarKeterangan}
+                    />
                   )}
 
                   <div className="no-print pt-2 border-t border-slate-200">
                     <QuestionImageControl
                       questionNumber={q.nomor}
                       gambarUrl={q.gambarUrl}
+                      kodeSvg={q.kodeSvg}
+                      jenisGambar={q.jenisGambar}
                       gambarKeterangan={q.gambarKeterangan}
                       gambarPosisi={q.gambarPosisi}
                       onChange={(patch) => updateQuestion(q.id, patch)}
+                      onRegenerateImage={async () => {
+                        const patch = await regenerateQuestionImage(q, metadata);
+                        updateQuestion(q.id, patch);
+                      }}
                     />
                   </div>
 

@@ -1,0 +1,587 @@
+import 'dotenv/config';
+import express from 'express';
+import type { Request, Response } from 'express';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { GoogleGenAI, Type } from '@google/genai';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT) || 3000;
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+
+function getGeminiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error(
+      'GEMINI_API_KEY belum tersedia di server. Silakan periksa panel Settings > Secrets.'
+    );
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+function sanitizeSvgMarkup(rawSvg: string): string {
+  const trimmed = String(rawSvg || '').trim();
+  const match = trimmed.match(/<svg[\s\S]*?<\/svg>/i);
+  if (!match) return '';
+  let svg = match[0]
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript\s*:/gi, '');
+
+  if (!/xmlns\s*=/i.test(svg)) {
+    svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+  return svg;
+}
+
+function extractApiErrorInfo(err: unknown): { status: number; message: string } {
+  const anyErr = err as {
+    status?: number;
+    code?: number;
+    message?: string;
+    error?: { code?: number; message?: string; status?: string };
+  };
+  const status =
+    Number(anyErr?.status) ||
+    Number(anyErr?.code) ||
+    Number(anyErr?.error?.code) ||
+    500;
+  const rawMessage =
+    anyErr?.error?.message ||
+    anyErr?.message ||
+    'Terjadi kesalahan saat menghubungi layanan Gemini.';
+
+  if (status === 403 || /PERMISSION_DENIED|API_KEY_INVALID/i.test(rawMessage)) {
+    return {
+      status: status === 400 ? 400 : 403,
+      message:
+        'Akses API Gemini ditolak atau kunci API tidak valid. Silakan periksa API key pada panel Settings > Secrets.',
+    };
+  }
+  if (status === 429 || /RESOURCE_EXHAUSTED/i.test(rawMessage)) {
+    return {
+      status: 429,
+      message:
+        'Kuota API Gemini tercapai sementara (429). Tunggu beberapa saat atau gunakan API key berbayar di panel Settings > Secrets.',
+    };
+  }
+  if (status === 404 || /NOT_FOUND/i.test(rawMessage)) {
+    return {
+      status: 404,
+      message: `Model Gemini tidak ditemukan atau tidak didukung (${rawMessage}).`,
+    };
+  }
+  return {
+    status: status >= 400 && status < 600 ? status : 500,
+    message: rawMessage,
+  };
+}
+
+async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastError = err;
+      const info = extractApiErrorInfo(err);
+      if (info.status >= 400 && info.status < 500 && info.status !== 429) {
+        throw err;
+      }
+      if (attempt < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, 600 * attempt));
+      }
+    }
+  }
+  throw lastError;
+}
+
+function stripLatexToUnicode(text: string): string {
+  if (!text) return '';
+  const sup: Record<string, string> = {
+    '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴',
+    '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
+    n: 'ⁿ', x: 'ˣ', y: 'ʸ', i: 'ⁱ', '+': '⁺', '-': '⁻', '−': '⁻',
+  };
+  const sub: Record<string, string> = {
+    '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄',
+    '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
+    a: 'ₐ', e: 'ₑ', i: 'ᵢ', j: 'ⱼ', k: 'ₖ', m: 'ₘ', n: 'ₙ',
+    o: 'ₒ', p: 'ₚ', r: 'ᵣ', s: 'ₛ', t: 'ₜ', u: 'ᵤ', v: 'ᵥ', x: 'ₓ',
+    '+': '₊', '-': '₋', '−': '₋',
+  };
+  const simpleFrac: Record<string, string> = {
+    '1/2': '½', '1/3': '⅓', '2/3': '⅔', '1/4': '¼', '3/4': '¾',
+    '1/5': '⅕', '2/5': '⅖', '3/5': '⅗', '4/5': '⅘',
+    '1/6': '⅙', '5/6': '⅚', '1/8': '⅛', '3/8': '⅜', '5/8': '⅝', '7/8': '⅞',
+  };
+  return String(text)
+    .replace(/\$\$([\s\S]*?)\$\$/g, (_, m: string) => m.trim())
+    .replace(/\\\(([\s\S]*?)\\\)/g, (_, m: string) => m.trim())
+    .replace(/\\\[([\s\S]*?)\\\]/g, (_, m: string) => m.trim())
+    .replace(/\$([^$\n]{1,200}?)\$/g, (full, m: string) => {
+      const t = m.trim();
+      return /^\d+(?:[.,]\d+)?$/.test(t) ? full : t;
+    })
+    .replace(/\\(?:text|mathrm|mathbf|mathit|operatorname)\{([^{}]+)\}/g, '$1')
+    .replace(/\\(?:d|t)?frac\{([^{}]+)\}\{([^{}]+)\}/g, (_, a: string, b: string) => {
+      const key = `${a.trim()}/${b.trim()}`;
+      if (simpleFrac[key]) return simpleFrac[key];
+      const num = /[\s+\-−×·/]/.test(a) ? `(${a.trim()})` : a.trim();
+      const den = /[\s+\-−×·/]/.test(b) ? `(${b.trim()})` : b.trim();
+      return num.includes('(') || den.includes('(') ? `${num} / ${den}` : `${num}/${den}`;
+    })
+    .replace(/\\sqrt\[3\]\{([^{}]+)\}/g, (_, x: string) => (x.trim().length <= 2 ? `∛${x.trim()}` : `∛(${x.trim()})`))
+    .replace(/\\sqrt\{([^{}]+)\}/g, (_, x: string) => (x.trim().length <= 2 ? `√${x.trim()}` : `√(${x.trim()})`))
+    .replace(/\\sqrt\b/g, '√')
+    .replace(/\\sum_\{([^{}]+)\}\^\{([^{}]+)\}/g, 'Σ ($1 → $2) ')
+    .replace(/\\int_\{([^{}]+)\}\^\{([^{}]+)\}/g, '∫ ($1 → $2) ')
+    .replace(/\\left\b|\\right\b|\\(?:quad|qquad|,|;|:)/g, ' ')
+    .replace(/\^\\circ|\^\{\\circ\}|\\deg\b|\\circ\b/g, '°')
+    .replace(/\\pi\b/g, 'π')
+    .replace(/\\theta\b/g, 'θ')
+    .replace(/\\alpha\b/g, 'α')
+    .replace(/\\beta\b/g, 'β')
+    .replace(/\\gamma\b/g, 'γ')
+    .replace(/\\delta\b/g, 'δ')
+    .replace(/\\Delta\b/g, 'Δ')
+    .replace(/\\mu\b/g, 'μ')
+    .replace(/\\Omega\b/g, 'Ω')
+    .replace(/\\omega\b/g, 'ω')
+    .replace(/\\Sigma\b|\\sum\b/g, 'Σ')
+    .replace(/\\int\b/g, '∫')
+    .replace(/\\partial\b/g, '∂')
+    .replace(/\\nabla\b/g, '∇')
+    .replace(/\\infty\b/g, '∞')
+    .replace(/\\times\b/g, '×')
+    .replace(/\\cdot\b/g, '·')
+    .replace(/\\div\b/g, '÷')
+    .replace(/\\pm\b/g, '±')
+    .replace(/\\neq\b|\\ne\b/g, '≠')
+    .replace(/\\approx\b/g, '≈')
+    .replace(/\\leq\b|\\le\b/g, '≤')
+    .replace(/\\geq\b|\\ge\b/g, '≥')
+    .replace(/\\in\b/g, '∈')
+    .replace(/\\notin\b/g, '∉')
+    .replace(/\\subset\b/g, '⊂')
+    .replace(/\\cup\b/g, '∪')
+    .replace(/\\cap\b/g, '∩')
+    .replace(/\\forall\b/g, '∀')
+    .replace(/\\exists\b/g, '∃')
+    .replace(/\\rightleftharpoons\b/g, '⇌')
+    .replace(/\\Rightarrow\b|\\implies\b/g, '⇒')
+    .replace(/\\Leftrightarrow\b|\\iff\b/g, '⇔')
+    .replace(/\\rightarrow\b|\\to\b/g, '→')
+    .replace(/\^\{([0-9inxy+\-−]+)\}/g, (_, c: string) => c.split('').map((ch) => sup[ch] ?? ch).join(''))
+    .replace(/\^([0-9nxy+\-−]+)/g, (_, c: string) => c.split('').map((ch) => sup[ch] ?? ch).join(''))
+    .replace(/_\{([0-9aeijkmnoprstuvx+\-−]+)\}/g, (_, c: string) => c.split('').map((ch) => sub[ch] ?? ch).join(''))
+    .replace(/_([0-9nijk]+)/g, (_, c: string) => c.split('').map((ch) => sub[ch] ?? ch).join(''));
+}
+
+const QUESTION_SYSTEM_INSTRUCTION = `Anda adalah ahli pembuat soal dan penyaji konten matematika, sains, dan teknis SMA Kurikulum Deep Learning (Fase E & F) yang presisi, visual, rapi, dan akurat.
+
+Keluarkan output HANYA dalam format JSON dengan struktur tepat berikut:
+{
+  "soal": "teks soal",
+  "butuh_gambar": true/false,
+  "jenis_gambar": "ai" atau "svg",
+  "deskripsi_gambar": "deskripsi rinci gambar",
+  "kode_svg": "kode SVG jika jenis_gambar = svg",
+  "opsi": ["A. ...", "B. ...", "C. ...", "D. ...", "E. ..."],
+  "kunci": "huruf jawaban benar",
+  "pembahasan": "langkah penyelesaian lengkap"
+}
+
+ATURAN WAJIB PENYAJIAN MATEMATIKA, SAINS & VISUAL:
+1. DILARANG MEMAKAI LATEX:
+   - Jangan pernah memakai sintaks LaTeX: tanpa tanda $, $$, \\frac, \\sqrt, \\sum, \\(, \\[, atau sejenisnya di field mana pun (soal, opsi, kunci, pembahasan, maupun label SVG).
+   - Tulis seluruh rumus dengan teks biasa dan simbol Unicode:
+     * Pangkat: x², x³, aⁿ, 10⁻³. Indeks bawah: x₁, x₂, aₙ, H₂O, H₂SO₄, Fe³⁺.
+     * Akar: √x, ∛x, √(a² + b²).
+     * Pecahan sederhana: ½, ¾, atau a/b; pecahan bertingkat pakai tanda kurung: (a + b) / (c − d).
+     * Simbol baku: ± × ÷ ≠ ≈ ≤ ≥ ∞ π θ α β γ Δ Σ ∫ ∂ ∇ ∈ ∉ ⊂ ∪ ∩ → ⇒ ⇔ ∀ ∃ ° ⇌ Δv ΣF μ Ω.
+     * Penjumlahan/integral: Σ (i=1 → n) aᵢ ; ∫ (0 → 1) x² dx.
+
+2. FORMAT PEMBAHASAN & KONTROL KUALITAS:
+   - Periksa ulang seluruh perhitungan sebelum menghasilkan JSON; pastikan tidak ada angka fiktif atau perhitungan yang keliru.
+   - Pada field "pembahasan":
+     * Untuk soal hitungan/sains/teknis: tulis ringkasan inti (1 kalimat), tulis rumus utama di baris tersendiri beserta keterangan tiap variabel di bawahnya, lalu tuliskan penyelesaian langkah demi langkah bernomor (1., 2., 3., satu langkah per baris), dan akhiri dengan "Hasil akhir: ..." yang 100% cocok dengan "kunci".
+     * Untuk soal konseptual non-hitungan: jelaskan alasan logis jawaban benar dan catatan konsep kuncinya secara ringkas dan runtut.
+
+3. Deteksi Kebutuhan Gambar (butuh_gambar):
+   - Jika indikator soal menyebut kata: "gambar", "diagram", "grafik", "tabel", "peta", "skema", "rangkaian", "kurva", "gaya", atau frasa "perhatikan gambar", WAJIB set "butuh_gambar": true.
+   - Jika permintaan mengaktifkan mode soal bergambar, WAJIB set "butuh_gambar": true.
+   - Jika soal murni verbal/hitungan aljabar tanpa visual dan tidak menyebut kata-kata di atas, set "butuh_gambar": false, "deskripsi_gambar": "", "kode_svg": "".
+
+4. Penentuan jenis_gambar (hanya jika butuh_gambar = true):
+   - Untuk GRAFIK fungsi/koordinat Kartesius/histogram/diagram batang-garis, TABEL data rapi, GEOMETRI (segitiga, lingkaran, sudut, bangun ruang, vektor), DIAGRAM GAYA fisika, atau RANGKAIAN LISTRIK sederhana:
+     WAJIB pakai "jenis_gambar": "svg".
+     Tulis "kode_svg" lengkap dan valid (<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 320" width="520" height="320">...</svg>) dengan latar belakang persegi putih (#ffffff), warna kontras dan garis tegas, serta seluruh label angka/huruf/satuan Unicode terbaca jelas tanpa tumpang tindih.
+     Isi "deskripsi_gambar" dengan ringkasan singkat isi SVG tersebut.
+   - Untuk ilustrasi/diagram BIOLOGI (struktur sel, organel, jantung, nefron, daun, siklus air/karbon, jaring makanan), PETA geografis/sejarah, ilustrasi eksperimen laboratorium kimia/fisika non-skematik, atau ilustrasi kontekstual lainnya:
+     WAJIB pakai "jenis_gambar": "ai".
+     Tulis "deskripsi_gambar" yang SANGAT RINCI (dalam bahasa Inggris agar optimal untuk model pembuat gambar, sambil mempertahankan label angka/huruf persis sesuai soal): sebutkan objek utama, bagian-bagian yang diberi nomor/huruf secara eksplisit (misal "part 1 pointing to mitochondria, part 2 pointing to nucleus..."), gaya ilustrasi buku pelajaran ilmiah yang bersih ("clean flat educational science textbook diagram illustration, crisp black outlines, clear numbered callout lines 1, 2, 3, 4"), dan latar belakang putih polos ("pure solid white background, no cluttered text").
+     Kosongkan "kode_svg": "".
+
+5. Konsistensi Soal, Label Gambar, Opsi, Kunci, dan Indikator:
+   - Rumusan soal, label gambar/SVG, opsi jawaban, kunci jawaban, dan pembahasan WAJIB 100% mengikuti petunjuk Indikator Soal serta konsisten satu sama lain.
+   - Untuk Pilihan Ganda 5 opsi (A-E), buat array "opsi" berisi 5 item: ["A. ...", "B. ...", "C. ...", "D. ...", "E. ..."]. Untuk 4 opsi (A-D), buat 4 item.
+   - Untuk Pilihan Ganda, "kunci" cukup berisi SATU HURUF kapital ("A", "B", "C", "D", atau "E").`;
+
+const app = express();
+app.use(express.json({ limit: '15mb' }));
+
+app.post('/api/gemini/generate-question', async (req: Request, res: Response) => {
+  try {
+    const {
+      mataPelajaran = 'Matematika',
+      kelas = 'Kelas X (10)',
+      fase = 'Fase E',
+      materi = '',
+      namaBab = '',
+      tujuanPembelajaran = '',
+      indikator = '',
+      levelKognitif = 'C3',
+      tingkatanSoal = 'MOTS',
+      type = 'PG',
+      useOptionE = true,
+      forceImage = false,
+      preferredVisualType,
+    } = req.body || {};
+
+    const ai = getGeminiClient();
+    const needsByIndikator = /\b(gambar|diagram|grafik|tabel|peta|skema|rangkaian|ilustrasi|kurva|bagan|perhatikan gambar)\b/i.test(
+      `${indikator} ${materi} ${tujuanPembelajaran}`
+    );
+
+    const userPrompt = [
+      `Buatlah 1 butir soal berkualitas tinggi sesuai data berikut:`,
+      `- Mata Pelajaran: ${mataPelajaran}`,
+      `- Kelas / Fase: ${kelas} / ${fase}`,
+      `- Bab / Lingkup Materi: ${namaBab ? `${namaBab} — ` : ''}${materi}`,
+      `- Tujuan Pembelajaran: ${tujuanPembelajaran || '-'}`,
+      `- Indikator Soal: ${indikator || '-'}`,
+      `- Bentuk Soal: ${type === 'PG' ? `Pilihan Ganda (${useOptionE ? '5 opsi A-E' : '4 opsi A-D'})` : type}`,
+      `- Level Kognitif & Tingkatan: ${levelKognitif} (${tingkatanSoal})`,
+      forceImage || needsByIndikator
+        ? `- STATUS GAMBAR: WAJIB "butuh_gambar": true (soal berbasis visual/gambar sesuai indikator atau mode soal bergambar).`
+        : `- STATUS GAMBAR: Evaluasi indikator soal; set "butuh_gambar": true jika indikator menyebut gambar/diagram/grafik/tabel/peta/perhatikan gambar.`,
+      preferredVisualType === 'ai' || preferredVisualType === 'svg'
+        ? `- Preferensi jenis gambar: "${preferredVisualType}".`
+        : '',
+      `Pastikan seluruh label angka/huruf pada gambar/SVG sinkron 100% dengan rumusan soal, opsi jawaban, kunci jawaban, dan pembahasan. DILARANG memakai sintaks LaTeX; gunakan simbol Unicode rapi.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const response = await withRetry(() =>
+      ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: userPrompt,
+        config: {
+          systemInstruction: QUESTION_SYSTEM_INSTRUCTION,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              soal: {
+                type: Type.STRING,
+                description: 'Teks lengkap rumusan soal tanpa LaTeX (pakai simbol Unicode).',
+              },
+              butuh_gambar: {
+                type: Type.BOOLEAN,
+                description: 'true jika soal memerlukan gambar/diagram/grafik/tabel/peta, false jika tidak.',
+              },
+              jenis_gambar: {
+                type: Type.STRING,
+                description: 'Harus bernilai "ai" atau "svg".',
+              },
+              deskripsi_gambar: {
+                type: Type.STRING,
+                description: 'Deskripsi sangat rinci tentang gambar (objek, nomor/huruf label, gaya buku pelajaran, latar putih).',
+              },
+              kode_svg: {
+                type: Type.STRING,
+                description: 'Kode SVG lengkap yang valid (<svg ...>...</svg>) jika jenis_gambar = "svg", atau string kosong jika "ai".',
+              },
+              opsi: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: 'Daftar pilihan jawaban diawali huruf, misal ["A. ...", "B. ...", ...]. Kosong [] jika bukan PG.',
+              },
+              kunci: {
+                type: Type.STRING,
+                description: 'Huruf kunci jawaban benar untuk PG (A/B/C/D/E), atau teks kunci untuk isian/esai.',
+              },
+              pembahasan: {
+                type: Type.STRING,
+                description: 'Pembahasan runtut tanpa LaTeX: rumus di baris sendiri, keterangan variabel, langkah bernomor, dan hasil akhir jelas.',
+              },
+            },
+            required: [
+              'soal',
+              'butuh_gambar',
+              'jenis_gambar',
+              'deskripsi_gambar',
+              'kode_svg',
+              'opsi',
+              'kunci',
+              'pembahasan',
+            ],
+          },
+        },
+      })
+    );
+
+    const rawText = (response.text ?? '{}').trim();
+    const parsed = JSON.parse(rawText);
+    const sanitizedSvg =
+      parsed.jenis_gambar === 'svg' && parsed.kode_svg
+        ? sanitizeSvgMarkup(stripLatexToUnicode(parsed.kode_svg))
+        : '';
+
+    const normalizedResult = {
+      soal: stripLatexToUnicode(String(parsed.soal || '').trim()),
+      butuh_gambar: Boolean(parsed.butuh_gambar || forceImage || needsByIndikator),
+      jenis_gambar: parsed.jenis_gambar === 'svg' ? 'svg' : 'ai',
+      deskripsi_gambar: stripLatexToUnicode(String(parsed.deskripsi_gambar || '').trim()),
+      kode_svg: sanitizedSvg,
+      opsi: Array.isArray(parsed.opsi)
+        ? parsed.opsi.map((o: unknown) => stripLatexToUnicode(String(o)))
+        : [],
+      kunci: stripLatexToUnicode(String(parsed.kunci || '').trim()),
+      pembahasan: stripLatexToUnicode(String(parsed.pembahasan || '').trim()),
+    };
+
+    if (
+      normalizedResult.butuh_gambar &&
+      normalizedResult.jenis_gambar === 'svg' &&
+      !normalizedResult.kode_svg
+    ) {
+      normalizedResult.jenis_gambar = 'ai';
+    }
+
+    res.json(normalizedResult);
+  } catch (err) {
+    const info = extractApiErrorInfo(err);
+    res.status(info.status).json({ error: info.message });
+  }
+});
+
+app.post('/api/gemini/generate-image', async (req: Request, res: Response) => {
+  try {
+    const {
+      deskripsi_gambar = '',
+      soal = '',
+      mataPelajaran = '',
+      indikator = '',
+      variationHint = '',
+    } = req.body || {};
+
+    const cleanDesc = String(deskripsi_gambar || '').trim();
+    if (!cleanDesc && !soal && !indikator) {
+      res.status(400).json({
+        error: 'deskripsi_gambar atau teks soal diperlukan untuk membuat gambar.',
+      });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    const promptParts = [
+      cleanDesc ||
+        `Create a clean educational school textbook illustration for ${mataPelajaran || 'science'} exam question: ${soal || indikator}`,
+      'Style: crisp high-contrast educational textbook diagram/illustration, clean pure white background (#FFFFFF), neat readable numbered/lettered callout labels if specified, no watermark, no decorative border.',
+      variationHint ? `Variation note: ${variationHint}` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    const response = await withRetry(() =>
+      ai.models.generateContent({
+        model: 'gemini-2.5-flash-image',
+        contents: {
+          parts: [{ text: promptParts }],
+        },
+        config: {
+          imageConfig: {
+            aspectRatio: '4:3',
+          },
+        },
+      })
+    );
+
+    let imageUrl = '';
+    for (const part of response.candidates?.[0]?.content?.parts ?? []) {
+      if (part.inlineData?.data) {
+        const mime = part.inlineData.mimeType || 'image/png';
+        imageUrl = `data:${mime};base64,${part.inlineData.data}`;
+        break;
+      }
+    }
+
+    if (!imageUrl) {
+      res.status(502).json({
+        error: 'Model gambar Gemini tidak mengembalikan data gambar. Silakan coba buat ulang gambar.',
+      });
+      return;
+    }
+
+    res.json({ imageUrl });
+  } catch (err) {
+    const info = extractApiErrorInfo(err);
+    res.status(info.status).json({ error: info.message });
+  }
+});
+
+app.post('/api/gemini/regenerate-visual', async (req: Request, res: Response) => {
+  try {
+    const {
+      mataPelajaran = '',
+      materi = '',
+      indikator = '',
+      soal = '',
+      kunci = '',
+      jenis_gambar,
+      deskripsi_gambar = '',
+    } = req.body || {};
+
+    const ai = getGeminiClient();
+
+    const visualPlanResponse = await withRetry(() =>
+      ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: [
+          `Buat ulang komponen visual untuk butir soal berikut agar jelas, akurat, dan konsisten dengan kunci jawaban.`,
+          `- Mata Pelajaran: ${mataPelajaran}`,
+          `- Materi: ${materi}`,
+          `- Indikator: ${indikator}`,
+          `- Teks Soal: ${soal}`,
+          `- Kunci Jawaban: ${kunci}`,
+          jenis_gambar === 'svg' || jenis_gambar === 'ai'
+            ? `- Gunakan jenis_gambar: "${jenis_gambar}"`
+            : `- Tentukan jenis_gambar ("svg" untuk grafik/tabel/geometri/rangkaian listrik, atau "ai" untuk ilustrasi/diagram biologi/peta/lainnya).`,
+          deskripsi_gambar ? `- Deskripsi sebelumnya: ${deskripsi_gambar}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        config: {
+          systemInstruction:
+            'Keluarkan JSON dengan field jenis_gambar ("ai" atau "svg"), deskripsi_gambar (deskripsi sangat rinci bergaya buku pelajaran berlatar putih dengan nomor/label jelas), dan kode_svg (SVG lengkap valid berlatar putih #ffffff, warna kontras tegas, label Unicode jelas tanpa tumpang tindih, dan DILARANG memakai sintaks LaTeX seperti $ atau \\frac jika jenis_gambar="svg").',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              jenis_gambar: { type: Type.STRING },
+              deskripsi_gambar: { type: Type.STRING },
+              kode_svg: { type: Type.STRING },
+            },
+            required: ['jenis_gambar', 'deskripsi_gambar', 'kode_svg'],
+          },
+        },
+      })
+    );
+
+    const parsed = JSON.parse((visualPlanResponse.text ?? '{}').trim());
+    const finalJenis = parsed.jenis_gambar === 'svg' ? 'svg' : 'ai';
+    const sanitizedSvg =
+      finalJenis === 'svg'
+        ? sanitizeSvgMarkup(stripLatexToUnicode(parsed.kode_svg || ''))
+        : '';
+
+    res.json({
+      jenis_gambar: finalJenis === 'svg' && sanitizedSvg ? 'svg' : 'ai',
+      deskripsi_gambar: stripLatexToUnicode(String(parsed.deskripsi_gambar || '').trim()),
+      kode_svg: sanitizedSvg,
+    });
+  } catch (err) {
+    const info = extractApiErrorInfo(err);
+    res.status(info.status).json({ error: info.message });
+  }
+});
+
+app.post('/api/gemini/transcribe-acuan', async (req: Request, res: Response) => {
+  try {
+    const { dataUrl = '', fileName = 'dokumen' } = req.body || {};
+    const match = String(dataUrl).match(/^data:([^;]+);base64,([A-Za-z0-9+/=]+)$/);
+    if (!match) {
+      res.status(400).json({
+        error: 'Data gambar atau PDF base64 tidak valid untuk ditranskripsi.',
+      });
+      return;
+    }
+
+    const mimeType = match[1];
+    const base64Data = match[2];
+    const ai = getGeminiClient();
+
+    const prompt = [
+      `Transkripsikan isi berkas "${fileName}" dengan sangat teliti dalam Bahasa Indonesia.`,
+      `Aturan wajib transkripsi:`,
+      `1. Pertahankan struktur asli (nomor soal, urutan langkah, dan label gambar/diagram).`,
+      `2. Tandai setiap bagian yang buram atau tidak terbaca persis dengan [tidak jelas] tanpa mengarang isi.`,
+      `3. Jika terdapat tabel atau data, tulis ulang sebagai tabel Markdown yang rapi dengan header jelas, kolom rata, dan satuan pada header kolom.`,
+      `4. DILARANG MEMAKAI LATEX (tanpa $, $$, \\frac, \\sqrt, \\sum, \\(, \\[). Tulis seluruh rumus matematika/kimia/fisika memakai teks biasa dan simbol Unicode (x², x₁, √x, ½, ¾, ± × ÷ ≠ ≈ ≤ ≥ π θ α β γ Δ Σ ∫ ∂ ∇ ∈ ∉ ⊂ ∪ ∩ → ⇒ ⇔ ° ⇌ H₂O H₂SO₄ Fe³⁺).`,
+    ].join('\n');
+
+    const response = await withRetry(() =>
+      ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: {
+          parts: [
+            { inlineData: { mimeType, data: base64Data } },
+            { text: prompt },
+          ],
+        },
+      })
+    );
+
+    const transcribed = stripLatexToUnicode((response.text ?? '').trim());
+    if (!transcribed) {
+      res.status(502).json({
+        error: 'Tidak ada teks yang berhasil ditranskripsi dari berkas tersebut.',
+      });
+      return;
+    }
+
+    res.json({ text: transcribed });
+  } catch (err) {
+    const info = extractApiErrorInfo(err);
+    res.status(info.status).json({ error: info.message });
+  }
+});
+
+async function startServer() {
+  if (!IS_PRODUCTION) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req: Request, res: Response) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Server berjalan pada http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Gagal menjalankan server:', err);
+  process.exit(1);
+});

@@ -32,6 +32,17 @@ export interface QuestionManualFields {
   customKeys?: string[];
 }
 
+export interface GeneratedQuestionAiResponse {
+  soal: string;
+  butuh_gambar: boolean;
+  jenis_gambar: 'ai' | 'svg';
+  deskripsi_gambar: string;
+  kode_svg: string;
+  opsi: string[];
+  kunci: string;
+  pembahasan?: string;
+}
+
 export interface QuestionItem {
   id: string;
   nomor: number;
@@ -61,6 +72,10 @@ export interface QuestionItem {
   pasanganMenjodohkan: MatchingPair[];
   pembahasan: string;
   catatanTelaah: string;
+  butuhGambar?: boolean;
+  jenisGambar?: 'ai' | 'svg' | 'manual';
+  deskripsiGambar?: string;
+  kodeSvg?: string;
   gambarUrl?: string;
   gambarKeterangan?: string;
   gambarPosisi?: 'atas' | 'bawah';

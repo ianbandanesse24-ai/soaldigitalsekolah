@@ -7,6 +7,7 @@ import {
 } from '../types/exam';
 import { SMA_SUBJECT_CATALOG } from '../data/cpReferences';
 import { normalizeCustomFieldKey } from './autoFillAcuan';
+import { convertAsciiMathToUnicode } from './mathSymbols';
 
 export function inferMappedField(headerText: string): MappedExamField {
   const h = headerText
@@ -664,7 +665,11 @@ export async function parseFormatAcuanFile(
         defval: '',
       });
       const matrix = rows
-        .map((r) => (Array.isArray(r) ? r.map((c) => String(c ?? '').trim()) : []))
+        .map((r) =>
+          Array.isArray(r)
+            ? r.map((c) => convertAsciiMathToUnicode(String(c ?? '').trim()))
+            : []
+        )
         .filter((r) => r.some((c) => c.length > 0));
       const maxRowScore = matrix
         .slice(0, 20)
@@ -751,7 +756,9 @@ export async function parseFormatAcuanFile(
       const matrix = Array.from(bestTable.querySelectorAll('tr'))
         .map((tr) =>
           Array.from(tr.querySelectorAll('th, td')).map((td) =>
-            (td.textContent || '').replace(/\s+/g, ' ').trim()
+            convertAsciiMathToUnicode(
+              (td.textContent || '').replace(/\s+/g, ' ').trim()
+            )
           )
         )
         .filter((r) => r.some((c) => c.length > 0));
@@ -811,7 +818,7 @@ export async function parseFormatAcuanFile(
 
   // 3. Text / Markdown / JSON
   if (['txt', 'md', 'json'].includes(ext)) {
-    const rawText = await file.text();
+    const rawText = convertAsciiMathToUnicode(await file.text());
     const lines = rawText
       .split(/\r?\n/)
       .map((l) => l.trim())
@@ -840,7 +847,9 @@ export async function parseFormatAcuanFile(
     ]);
     let pdfLines: string[] = [];
     try {
-      pdfLines = await extractPdfTextLines(buffer);
+      pdfLines = (await extractPdfTextLines(buffer)).map((line) =>
+        convertAsciiMathToUnicode(line)
+      );
     } catch {
       pdfLines = [];
     }

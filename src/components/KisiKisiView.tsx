@@ -5,6 +5,7 @@ import {
   FileSpreadsheet,
   FileText,
   Printer,
+  Sparkles,
 } from 'lucide-react';
 import {
   CognitiveLevel,
@@ -35,12 +36,10 @@ import {
   normalizeCustomFieldKey,
 } from '../utils/autoFillAcuan';
 import {
-  buildDocumentSignatureHtml,
   downloadKisiKisiExcel,
   downloadKisiKisiPdf,
+  downloadKisiKisiWord,
   downloadTemplateAcuanKisiKisi,
-  downloadWordDocument,
-  escapeHtml,
   resolveQuestionFieldValue,
 } from '../utils/exportHelpers';
 import { useMathFieldEditor } from '../hooks/useMathFieldEditor';
@@ -167,6 +166,30 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
     );
   };
 
+  const regenerateFromIndikator = (id: string) => {
+    const updated = questions.map((q) => {
+      if (q.id !== id) return q;
+      const prepared: QuestionItem = {
+        ...q,
+        isAutoDraft: true,
+        manualFields: {
+          ...(q.manualFields || {}),
+          indikator: Boolean(q.indikator?.trim()),
+        },
+      };
+      return generateSmartDraftContentForQuestion(
+        prepared,
+        metadata,
+        prepared.tujuanPembelajaran ||
+          generateDefaultTujuanPembelajaran(prepared, metadata),
+        true,
+        true,
+        Math.max(0, prepared.nomor - 1)
+      );
+    });
+    onUpdateQuestions(updated);
+  };
+
   const cpReg =
     metadata.cpAcuanRegulasi ||
     analyzeCpForSubjectAndPhase(metadata.mataPelajaran, metadata.fase)
@@ -187,59 +210,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
   };
 
   const handleExportWord = () => {
-    const thead = columns
-      .map((c) => `<th>${escapeHtml(c.headerLabel)}</th>`)
-      .join('');
-    const tbody = questions
-      .map((q) => {
-        const tds = columns
-          .map(
-            (col) =>
-              `<td>${escapeHtml(resolveQuestionFieldValue(q, metadata, col))}</td>`
-          )
-          .join('');
-        return `<tr>${tds}</tr>`;
-      })
-      .join('');
-
-    const htmlBody = `
-      <h2 style="text-align:center;">KISI-KISI PENULISAN SOAL</h2>
-      <p style="text-align:center; margin-bottom:14pt;"><strong>${escapeHtml(
-        metadata.judulUjian
-      )}</strong></p>
-      <table class="no-border" style="margin-bottom:12pt;">
-        <tr>
-          <td style="width:22%;"><strong>Satuan Pendidikan</strong></td>
-          <td style="width:28%;">: ${escapeHtml(metadata.namaSekolah)}</td>
-          <td style="width:20%;"><strong>Kurikulum</strong></td>
-          <td style="width:30%;">: ${escapeHtml(metadata.kurikulum)}</td>
-        </tr>
-        <tr>
-          <td><strong>Mata Pelajaran</strong></td>
-          <td>: ${escapeHtml(metadata.mataPelajaran)}</td>
-          <td><strong>Acuan CP</strong></td>
-          <td>: ${escapeHtml(cpReg)}</td>
-        </tr>
-        <tr>
-          <td><strong>Kelas / Fase</strong></td>
-          <td>: ${escapeHtml(metadata.kelas)} / ${escapeHtml(metadata.fase)}</td>
-          <td><strong>Jumlah Soal</strong></td>
-          <td>: ${questions.length} Butir</td>
-        </tr>
-      </table>
-      <table>
-        <thead><tr>${thead}</tr></thead>
-        <tbody>${tbody}</tbody>
-      </table>
-      ${buildDocumentSignatureHtml(metadata)}
-    `;
-
-    const safeSubject = metadata.mataPelajaran.replace(/[^a-zA-Z0-9]+/g, '_');
-    downloadWordDocument(
-      `Kisi_Kisi_${safeSubject}.doc`,
-      `Kisi-Kisi ${metadata.mataPelajaran}`,
-      htmlBody
-    );
+    downloadKisiKisiWord(metadata, questions, columns);
   };
 
   const renderEditableCell = (q: QuestionItem, col: ReferenceColumnDef) => {
@@ -284,17 +255,28 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
         );
       case 'indikator':
         return (
-          <textarea
-            rows={2}
-            value={q.indikator}
-            onFocus={bindMathField(`Soal #${q.nomor} · Indikator Soal`, (next) =>
-              updateQuestionField(q.id, { indikator: next })
-            )}
-            onChange={(e) =>
-              updateQuestionField(q.id, { indikator: e.target.value })
-            }
-            className="w-full min-w-[200px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
-          />
+          <div className="space-y-1">
+            <textarea
+              rows={2}
+              value={q.indikator}
+              onFocus={bindMathField(`Soal #${q.nomor} · Indikator Soal`, (next) =>
+                updateQuestionField(q.id, { indikator: next })
+              )}
+              onChange={(e) =>
+                updateQuestionField(q.id, { indikator: e.target.value })
+              }
+              className="w-full min-w-[200px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
+            />
+            <button
+              type="button"
+              onClick={() => regenerateFromIndikator(q.id)}
+              title="Buat atau perbarui butir soal mengikuti petunjuk indikator ini"
+              className="no-print inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50/70 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 transition-colors"
+            >
+              <Sparkles className="h-2.5 w-2.5" />
+              Sesuaikan Soal
+            </button>
+          </div>
         );
       case 'levelKognitif':
         return (
