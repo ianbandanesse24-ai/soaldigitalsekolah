@@ -18,6 +18,10 @@ import {
   buildCalculationBlueprint,
   CalculationDomain,
 } from './calculationBlueprints';
+import {
+  buildEnglishQuestionBlueprint,
+  isEnglishSubject,
+} from './englishBlueprints';
 import { convertAsciiMathToUnicode } from './mathSymbols';
 
 const SHORT_TYPE_LABELS: Record<QuestionType, string> = {
@@ -509,6 +513,36 @@ function deriveIndicatorConditionAndBehaviorFromRumusan(
       behavior: `mengonversi sistem bilangan atau menghitung efisiensi proses komputasi${optSuffix}`,
     };
   }
+  if (r.includes('rebuttal') || r.includes('hedging') || r.includes('debate')) {
+    return {
+      condition: 'Disajikan pernyataan atau situasi debat akademik berbahasa Inggris',
+      behavior: `menentukan atau menyusun ungkapan sanggahan (rebuttal) atau hedging yang santun dan berbasis bukti${optSuffix}`,
+    };
+  }
+  if (r.includes('dialogue') || r.includes('conversation') || r.includes('empathy') || r.includes('agree') || r.includes('suggestion')) {
+    return {
+      condition: 'Disajikan teks percakapan transaksional/interpersonal berbahasa Inggris',
+      behavior: `melengkapi atau menentukan ungkapan persetujuan, empati, saran, atau klarifikasi yang tepat${optSuffix}`,
+    };
+  }
+  if (r.includes('passive voice') || r.includes('simple past') || r.includes('present perfect') || r.includes('conditional') || r.includes('dangling modifier') || r.includes('grammatical') || r.includes('relative clause') || r.includes('connector')) {
+    return {
+      condition: 'Disajikan kalimat atau paragraf berbahasa Inggris dengan unsur kebahasaan tertentu',
+      behavior: `menerapkan struktur tata bahasa Inggris (tenses, passive voice, conditional, atau kohesi) secara tepat${optSuffix}`,
+    };
+  }
+  if (r.includes('narrative') || r.includes('descriptive') || r.includes('recount') || r.includes('analytical exposition') || r.includes('hortatory') || r.includes('discussion') || r.includes('review') || r.includes('main idea') || r.includes('inferred') || r.includes('symbolize') || r.includes('generic structure')) {
+    return {
+      condition: 'Disajikan kutipan teks atau pertanyaan struktur genre berbahasa Inggris',
+      behavior: `mengidentifikasi fungsi sosial, struktur teks, gagasan utama, atau makna tersirat dalam teks berbahasa Inggris${optSuffix}`,
+    };
+  }
+  if (r.includes('match each') && r.includes('column a')) {
+    return {
+      condition: 'Disajikan daftar genre teks, ungkapan komunikatif, atau struktur bahasa Inggris pada dua kolom',
+      behavior: `memasangkan konsep/ekspresi berbahasa Inggris pada kolom kiri dengan fungsi atau contohnya di kolom kanan secara tepat`,
+    };
+  }
   return {};
 }
 
@@ -963,6 +997,21 @@ function buildDomainQuestionBlueprint(params: {
   const focusText = `${indLower} ${subLower} ${topicText}`;
   const indicatorGuidance = extractIndicatorGuidance(indikator);
   const v = variantIdx % 2;
+
+  // Mata pelajaran Bahasa Inggris / English WAJIB menyusun seluruh butir soal dalam bahasa Inggris
+  if (isEnglishSubject(subject)) {
+    return buildEnglishQuestionBlueprint({
+      subject,
+      babTitle,
+      scope,
+      subtopic,
+      altSubtopic,
+      tier,
+      type,
+      variantIdx,
+      indikator,
+    });
+  }
 
   // 1. PILIHAN GANDA (PG)
   if (type === 'PG') {
@@ -2577,9 +2626,14 @@ export function generateSmartDraftContentForQuestion(
       nextOpsiPg = filledOpsi;
       nextKunciPg = targetKey;
     } else if (!nextOpsiPg.E?.trim()) {
+      const isEng = isEnglishSubject(metadata.mataPelajaran);
       nextOpsiPg = {
         ...nextOpsiPg,
-        E: blueprint.distractors?.[3] || `Penerapan konsep ${subtopic} pada ${babTitle}`,
+        E:
+          blueprint.distractors?.[3] ||
+          (isEng
+            ? `Alternative perspective related to ${subtopic}`
+            : `Penerapan konsep ${subtopic} pada ${babTitle}`),
       };
     }
   }
@@ -2626,17 +2680,33 @@ export function generateSmartDraftContentForQuestion(
       s2 = 1;
       s3 = 0;
     }
-    const steps = blueprint.kunciEsaiSteps || [
-      `Identifikasi konsep dan data utama pada ${subtopic} (${babFull})`,
-      `Langkah analisis dan penyelesaian sistematis`,
-      `Simpulan akhir yang selaras dengan materi ${metadata.mataPelajaran}`,
-    ];
-    nextKunciEsai = [
-      `1. ${steps[0]} — Skor ${s1}.`,
-      `2. ${steps[1]} — Skor ${s2}.`,
-      `3. ${steps[2]} — Skor ${s3}.`,
-      `Total Skor Maksimal = ${totalBobot}.`,
-    ].join('\n');
+    const isEng = isEnglishSubject(metadata.mataPelajaran);
+    const steps =
+      blueprint.kunciEsaiSteps ||
+      (isEng
+        ? [
+            `Identifies the central claim or context of ${subtopic} (${babFull})`,
+            `Develops supporting reasons with accurate English grammar and connectors`,
+            `Presents a coherent concluding remark aligned with ${metadata.mataPelajaran}`,
+          ]
+        : [
+            `Identifikasi konsep dan data utama pada ${subtopic} (${babFull})`,
+            `Langkah analisis dan penyelesaian sistematis`,
+            `Simpulan akhir yang selaras dengan materi ${metadata.mataPelajaran}`,
+          ]);
+    nextKunciEsai = isEng
+      ? [
+          `1. ${steps[0]} — Score ${s1}.`,
+          `2. ${steps[1]} — Score ${s2}.`,
+          `3. ${steps[2]} — Score ${s3}.`,
+          `Maximum Total Score = ${totalBobot}.`,
+        ].join('\n')
+      : [
+          `1. ${steps[0]} — Skor ${s1}.`,
+          `2. ${steps[1]} — Skor ${s2}.`,
+          `3. ${steps[2]} — Skor ${s3}.`,
+          `Total Skor Maksimal = ${totalBobot}.`,
+        ].join('\n');
   }
 
   const nextSumberBuku =

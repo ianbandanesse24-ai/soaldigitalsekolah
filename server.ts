@@ -260,6 +260,7 @@ app.post('/api/gemini/generate-question', async (req: Request, res: Response) =>
     } = req.body || {};
 
     const ai = getGeminiClient();
+    const isEnglishSubject = /\b(bahasa\s+inggris|english)\b/i.test(String(mataPelajaran));
     const needsByIndikator = /\b(gambar|diagram|grafik|tabel|peta|skema|rangkaian|ilustrasi|kurva|bagan|perhatikan gambar)\b/i.test(
       `${indikator} ${materi} ${tujuanPembelajaran}`
     );
@@ -273,6 +274,9 @@ app.post('/api/gemini/generate-question', async (req: Request, res: Response) =>
       `- Indikator Soal: ${indikator || '-'}`,
       `- Bentuk Soal: ${type === 'PG' ? `Pilihan Ganda (${useOptionE ? '5 opsi A-E' : '4 opsi A-D'})` : type}`,
       `- Level Kognitif & Tingkatan: ${levelKognitif} (${tingkatanSoal})`,
+      isEnglishSubject
+        ? `- ATURAN BAHASA MUTLAK (BAHASA INGGRIS): Karena mata pelajaran adalah ${mataPelajaran}, seluruh teks pada "soal", setiap pilihan jawaban pada "opsi" (A-E), dan "kunci" (untuk non-PG) WAJIB ditulis 100% dalam BAHASA INGGRIS SMA yang alami, baku, dan gramatikal—meskipun Indikator Soal atau Materi ditulis dalam bahasa Indonesia.`
+        : '',
       forceImage || needsByIndikator
         ? `- STATUS GAMBAR: WAJIB "butuh_gambar": true (soal berbasis visual/gambar sesuai indikator atau mode soal bergambar).`
         : `- STATUS GAMBAR: Evaluasi indikator soal; set "butuh_gambar": true jika indikator menyebut gambar/diagram/grafik/tabel/peta/perhatikan gambar.`,

@@ -22,6 +22,7 @@ import {
   pickTpForCognitiveLevel,
   resolveTpForQuestionInBab,
 } from '../utils/autoFillAcuan';
+import { isEnglishSubject } from '../utils/englishBlueprints';
 
 export const DAFTAR_MATA_PELAJARAN: string[] = SMA_SUBJECT_CATALOG.map(
   (s) => s.name
@@ -759,7 +760,9 @@ export function syncQuestionsWithBabAndTypes(
 
     // Jika masih kembar juga, tambahkan penanda variasi unik pada stem agar mutlak berbeda
     if (seenStems.has(stem)) {
-      stem = `${stem} (Kasus ${q.nomor}.${qIdx + 1})`;
+      stem = isEnglishSubject(effectiveMeta.mataPelajaran)
+        ? `${stem} (Variant ${q.nomor}.${qIdx + 1})`
+        : `${stem} (Kasus ${q.nomor}.${qIdx + 1})`;
       adjustedQ = {
         ...adjustedQ,
         rumusanSoal: stem,
