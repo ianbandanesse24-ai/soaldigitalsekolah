@@ -564,6 +564,226 @@ app.post('/api/gemini/transcribe-acuan', async (req: Request, res: Response) => 
   }
 });
 
+app.post('/api/gemini/analyze-and-generate', async (req: Request, res: Response) => {
+  try {
+    const {
+      mataPelajaran = 'Matematika',
+      kelas = 'Kelas X (10)',
+      fase = 'Fase E',
+      kurikulum = 'Kurikulum Deep Learning',
+      babMateriList = [],
+      questionSlots = [],
+      includeOverview = true,
+    } = req.body || {};
+
+    if (!Array.isArray(questionSlots) || questionSlots.length === 0) {
+      res.status(400).json({
+        error: 'Daftar slot soal tidak boleh kosong untuk dianalisis.',
+      });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    const isEnglishSubject = /\b(bahasa\s+inggris|english)\b/i.test(String(mataPelajaran));
+    const isCalcSubject = /matematika|fisika|kimia|ekonomi|akuntansi|informatika|statistika|ipa|ilmu pengetahuan alam/i.test(
+      String(mataPelajaran)
+    );
+
+    const babSummaryText = (Array.isArray(babMateriList) ? babMateriList : [])
+      .map((b: { id?: string; namaBab?: string; lingkupMateri?: string; tpMode?: string; tujuanPembelajaranList?: string[]; jumlahSoal?: number }, idx: number) => {
+        const tps = Array.isArray(b.tujuanPembelajaranList)
+          ? b.tujuanPembelajaranList.filter((t) => String(t).trim().length > 0)
+          : [];
+        return [
+          `Bab ${idx + 1} [id=${b.id || `bab_${idx + 1}`}]: ${b.namaBab || '-'}`,
+          `  - Lingkup Materi: ${b.lingkupMateri || '-'}`,
+          `  - Mode TP: ${b.tpMode === 'manual' ? 'Manual (ditulis guru)' : 'Otomatis'}`,
+          `  - Tujuan Pembelajaran (TP):`,
+          ...(tps.length > 0 ? tps.map((tp, i) => `    ${i + 1}. ${tp}`) : ['    (Mengacu pada Nama Bab & Lingkup Materi)']),
+          `  - Target Jumlah Soal: ${b.jumlahSoal ?? 0}`,
+        ].join('\n');
+      })
+      .join('\n\n');
+
+    const slotLines = questionSlots
+      .map(
+        (s: {
+          nomor?: number;
+          type?: string;
+          babId?: string;
+          namaBab?: string;
+          lingkupMateri?: string;
+          tujuanPembelajaran?: string;
+          levelKognitif?: string;
+          tingkatanSoal?: string;
+          bobot?: number;
+          useOptionE?: boolean;
+        }) =>
+          `- Nomor ${s.nomor}: Jenis=${s.type}${s.type === 'PG' ? (s.useOptionE !== false ? ' (5 opsi A-E)' : ' (4 opsi A-D)') : ''}, Bab="${s.namaBab || '-'}", Lingkup="${s.lingkupMateri || '-'}", TP="${s.tujuanPembelajaran || '-'}", Level=${s.levelKognitif || 'C3'} (${s.tingkatanSoal || 'MOTS'}), Bobot=${s.bobot ?? 1}`
+      )
+      .join('\n');
+
+    const systemInstruction = `Anda adalah pakar asesmen pendidikan SMA Indonesia (${kurikulum}).
+Tugas Anda adalah menganalisis Bab, Lingkup Materi, dan Tujuan Pembelajaran (TP) yang diajarkan guru, lalu menghasilkan pemetaan analisis pembelajaran, kisi-kisi indikator soal (format ABCD), serta butir soal dan pembahasannya yang 100% selaras satu sama lain.
+
+ATURAN MUTLAK:
+1. KESESUAIAN 1-TO-1: Setiap butir soal WAJIB benar-benar menguji Bab, Lingkup Materi, Tujuan Pembelajaran (TP), dan Level Kognitif (C1–C6 / LOTS-MOTS-HOTS) yang tercantum pada nomor slotnya. Tidak boleh ada soal kembar/duplikat.
+2. FORMAT INDIKATOR SOAL: Tulis dalam bahasa Indonesia baku berpola ABCD ("Disajikan ..., peserta didik dapat ... dengan tepat/benar.") yang spesifik merujuk pada materi dan TP slot tersebut.
+3. BAHASA BUTIR SOAL:
+   ${
+     isEnglishSubject
+       ? '- MATA PELAJARAN BAHASA INGGRIS: Seluruh rumusanSoal, seluruh opsi A–E, kunciSingkat, pasanganMenjodohkan (premise & match), serta kunciEsai WAJIB ditulis 100% dalam BAHASA INGGRIS SMA yang alami, baku, dan gramatikal! Sementara overview, fokusKompetensi, indikator, dan pembahasan boleh dalam bahasa Indonesia yang jelas.'
+       : '- Tulis seluruh butir soal dalam bahasa Indonesia baku dan jelas sesuai jenjang SMA.'
+   }
+4. ${
+      isCalcSubject
+        ? 'MAPEL HITUNGAN: Prioritaskan soal hitungan kontekstual dengan angka realistis dan solusi terverifikasi akurat pada PG, Jawaban Singkat, Menjodohkan, dan Esai.'
+        : 'SESUAI KONTEKS MAPEL: Gunakan stimulus nyata/teks/kasus kontekstual yang relevan dengan Bab, Lingkup Materi, dan TP.'
+    }
+5. DILARANG MEMAKAI LATEX: Tanpa tanda $, $$, \\frac, \\sqrt, \\sum, \\(, \\[. Gunakan hanya teks biasa dan simbol Unicode (x², x₁, √x, ½, ¾, ± × ÷ ≠ ≈ ≤ ≥ π θ α β γ Δ Σ ∫ ° ⇌ H₂O H₂SO₄ Fe³⁺).
+6. KELENGKAPAN PER JENIS SOAL:
+   - PG: isi array "opsi" tepat 5 string berawalan "A. ", "B. ", "C. ", "D. ", "E. " (atau 4 jika diminta 4 opsi), dan "kunciPg" berisi 1 huruf ("A"-"E").
+   - JAWABAN_SINGKAT: isi "kunciSingkat" singkat dan pasti.
+   - MENJODOHKAN: isi "pasanganMenjodohkan" tepat 4 objek { "premise": "...", "match": "..." }.
+   - ESAY: isi "kunciEsai" berupa rubrik langkah bernomor dengan total skor sama persis dengan "bobot" soal.
+   - Semua jenis soal wajib memiliki "pembahasan" yang runtut (rumus di baris sendiri + keterangan variabel + langkah bernomor + "Hasil akhir: ..." untuk soal hitungan).`;
+
+    const userPrompt = [
+      `Mata Pelajaran: ${mataPelajaran} | Kelas/Fase: ${kelas} / ${fase} | Kurikulum: ${kurikulum}`,
+      ``,
+      `DAFTAR BAB, LINGKUP MATERI & TUJUAN PEMBELAJARAN (TP):`,
+      babSummaryText || '(Gunakan daftar slot soal di bawah)',
+      ``,
+      `SLOT SOAL YANG HARUS DIHASILKAN (${questionSlots.length} butir):`,
+      slotLines,
+      includeOverview
+        ? `\nSertakan juga "overview" analisis pembelajaran (2–3 kalimat) dan "perBabNotes" untuk setiap Bab di atas.`
+        : `\n"overview" dan "perBabNotes" boleh ringkas karena ini batch lanjutan.`,
+    ].join('\n');
+
+    const response = await withRetry(() =>
+      ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: userPrompt,
+        config: {
+          systemInstruction,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              overview: { type: Type.STRING },
+              perBabNotes: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    babId: { type: Type.STRING },
+                    namaBab: { type: Type.STRING },
+                    lingkupMateri: { type: Type.STRING },
+                    fokusKompetensi: { type: Type.STRING },
+                    cakupanKognitif: { type: Type.STRING },
+                    jumlahSoal: { type: Type.INTEGER },
+                  },
+                  required: ['babId', 'namaBab', 'lingkupMateri', 'fokusKompetensi', 'cakupanKognitif', 'jumlahSoal'],
+                },
+              },
+              items: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    nomor: { type: Type.INTEGER },
+                    indikator: { type: Type.STRING },
+                    rumusanSoal: { type: Type.STRING },
+                    opsi: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    kunciPg: { type: Type.STRING },
+                    kunciSingkat: { type: Type.STRING },
+                    pasanganMenjodohkan: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          premise: { type: Type.STRING },
+                          match: { type: Type.STRING },
+                        },
+                        required: ['premise', 'match'],
+                      },
+                    },
+                    kunciEsai: { type: Type.STRING },
+                    pembahasan: { type: Type.STRING },
+                  },
+                  required: ['nomor', 'indikator', 'rumusanSoal', 'pembahasan'],
+                },
+              },
+            },
+            required: ['overview', 'perBabNotes', 'items'],
+          },
+        },
+      })
+    );
+
+    const parsed = JSON.parse((response.text ?? '{}').trim());
+    const normalizedItems = (Array.isArray(parsed.items) ? parsed.items : []).map(
+      (item: {
+        nomor?: number;
+        indikator?: string;
+        rumusanSoal?: string;
+        opsi?: string[];
+        kunciPg?: string;
+        kunciSingkat?: string;
+        pasanganMenjodohkan?: { premise?: string; match?: string }[];
+        kunciEsai?: string;
+        pembahasan?: string;
+      }) => ({
+        nomor: Number(item.nomor) || 0,
+        indikator: stripLatexToUnicode(String(item.indikator || '').trim()),
+        rumusanSoal: stripLatexToUnicode(String(item.rumusanSoal || '').trim()),
+        opsi: Array.isArray(item.opsi)
+          ? item.opsi.map((o) => stripLatexToUnicode(String(o || '').trim()))
+          : [],
+        kunciPg: String(item.kunciPg || 'A').trim().toUpperCase().slice(0, 1) || 'A',
+        kunciSingkat: stripLatexToUnicode(String(item.kunciSingkat || '').trim()),
+        pasanganMenjodohkan: Array.isArray(item.pasanganMenjodohkan)
+          ? item.pasanganMenjodohkan.map((p) => ({
+              premise: stripLatexToUnicode(String(p?.premise || '').trim()),
+              match: stripLatexToUnicode(String(p?.match || '').trim()),
+            }))
+          : [],
+        kunciEsai: stripLatexToUnicode(String(item.kunciEsai || '').trim()),
+        pembahasan: stripLatexToUnicode(String(item.pembahasan || '').trim()),
+      })
+    );
+
+    res.json({
+      overview: stripLatexToUnicode(String(parsed.overview || '').trim()),
+      perBabNotes: Array.isArray(parsed.perBabNotes)
+        ? parsed.perBabNotes.map((n: {
+            babId?: string;
+            namaBab?: string;
+            lingkupMateri?: string;
+            fokusKompetensi?: string;
+            cakupanKognitif?: string;
+            jumlahSoal?: number;
+          }) => ({
+            babId: String(n.babId || ''),
+            namaBab: stripLatexToUnicode(String(n.namaBab || '').trim()),
+            lingkupMateri: stripLatexToUnicode(String(n.lingkupMateri || '').trim()),
+            fokusKompetensi: stripLatexToUnicode(String(n.fokusKompetensi || '').trim()),
+            cakupanKognitif: stripLatexToUnicode(String(n.cakupanKognitif || '').trim()),
+            jumlahSoal: Number(n.jumlahSoal) || 0,
+          }))
+        : [],
+      items: normalizedItems,
+    });
+  } catch (err) {
+    const info = extractApiErrorInfo(err);
+    res.status(info.status).json({ error: info.message });
+  }
+});
+
 async function startServer() {
   if (!IS_PRODUCTION) {
     const { createServer: createViteServer } = await import('vite');

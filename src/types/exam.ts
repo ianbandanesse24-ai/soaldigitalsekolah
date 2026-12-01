@@ -16,11 +16,28 @@ export interface BabMateriConfig {
   id: string;
   namaBab: string;
   lingkupMateri: string;
+  tpMode?: 'otomatis' | 'manual';
   tujuanPembelajaranList?: string[];
   elemenCp?: string;
   capaianPembelajaran?: string;
   jumlahSoal: number;
   isManualBab?: boolean;
+}
+
+export interface BabAnalysisNote {
+  babId: string;
+  namaBab: string;
+  lingkupMateri: string;
+  fokusKompetensi: string;
+  cakupanKognitif: string;
+  jumlahSoal: number;
+}
+
+export interface ExamAnalysisSummary {
+  analyzedAt: string;
+  mode: 'ai' | 'lokal';
+  overview: string;
+  perBabNotes: BabAnalysisNote[];
 }
 
 export interface QuestionManualFields {
@@ -111,6 +128,7 @@ export interface ExamMetadata {
   jumlahTotalSoal: number;
   komposisi: Record<QuestionType, number>;
   petunjukUmum: string;
+  lastAnalysisSummary?: ExamAnalysisSummary;
 }
 
 export type MappedExamField =

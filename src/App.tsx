@@ -155,8 +155,10 @@ function loadStateForUser(username: string): ExamProjectState {
       const existingList = Array.isArray(bab.tujuanPembelajaranList)
         ? bab.tujuanPembelajaranList
         : [];
+      const isManualTp = bab.tpMode === 'manual';
       const hasTopic = Boolean(bab.namaBab.trim() || bab.lingkupMateri.trim());
       const shouldUpgradeToC1C6 =
+        !isManualTp &&
         hasTopic &&
         existingList.length > 0 &&
         existingList.length < 6 &&
@@ -164,18 +166,20 @@ function loadStateForUser(username: string): ExamProjectState {
 
       return {
         ...bab,
-        tujuanPembelajaranList:
-          existingList.length > 0 && !shouldUpgradeToC1C6
-            ? existingList.map((tp) => cleanTujuanPembelajaranText(tp))
-            : hasTopic
-            ? buildDefaultTpsForBab(
-                bab.namaBab,
-                bab.lingkupMateri,
-                subjectName,
-                smaGrade.fase,
-                bab.capaianPembelajaran
-              )
-            : [],
+        tpMode: bab.tpMode || 'otomatis',
+        tujuanPembelajaranList: isManualTp
+          ? existingList
+          : existingList.length > 0 && !shouldUpgradeToC1C6
+          ? existingList.map((tp) => cleanTujuanPembelajaranText(tp))
+          : hasTopic
+          ? buildDefaultTpsForBab(
+              bab.namaBab,
+              bab.lingkupMateri,
+              subjectName,
+              smaGrade.fase,
+              bab.capaianPembelajaran
+            )
+          : [],
       };
     });
 
@@ -640,6 +644,7 @@ export default function App() {
               onUpdateMetadata={handleUpdateMetadata}
               onUpdateQuestions={handleUpdateQuestions}
               onSyncAll={handleSyncMetadataAndQuestions}
+              onNavigateModule={setActiveModule}
             />
           )}
 

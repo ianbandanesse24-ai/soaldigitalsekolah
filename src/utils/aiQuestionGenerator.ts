@@ -1,4 +1,5 @@
 import {
+  ExamAnalysisSummary,
   ExamMetadata,
   GeneratedQuestionAiResponse,
   QuestionItem,
@@ -297,5 +298,178 @@ export async function regenerateQuestionImage(
     gambarPosisi: question.gambarPosisi || 'atas',
     gambarKeterangan:
       question.gambarKeterangan || `Ilustrasi stimulus soal nomor ${question.nomor}`,
+  };
+}
+
+interface AnalyzeGenerateApiItem {
+  nomor: number;
+  indikator: string;
+  rumusanSoal: string;
+  opsi?: string[];
+  kunciPg?: string;
+  kunciSingkat?: string;
+  pasanganMenjodohkan?: { premise: string; match: string }[];
+  kunciEsai?: string;
+  pembahasan: string;
+}
+
+export async function analyzeAndGenerateExamPackage(
+  metadata: ExamMetadata,
+  syncedQuestions: QuestionItem[],
+  onProgress?: (completed: number, total: number) => void
+): Promise<{
+  questions: QuestionItem[];
+  analysisSummary: ExamAnalysisSummary;
+}> {
+  const babList = metadata.babMateriList || [];
+  const total = syncedQuestions.length;
+  const CHUNK_SIZE = 8;
+  const itemMap = new Map<number, AnalyzeGenerateApiItem>();
+
+  let overview = '';
+  let perBabNotes: ExamAnalysisSummary['perBabNotes'] = [];
+
+  for (let start = 0; start < total; start += CHUNK_SIZE) {
+    const chunk = syncedQuestions.slice(start, start + CHUNK_SIZE);
+    const questionSlots = chunk.map((q) => {
+      const matchedBab = babList.find(
+        (b) => b.id === q.babId || b.namaBab === q.namaBab
+      );
+      return {
+        nomor: q.nomor,
+        type: q.type,
+        babId: matchedBab?.id || q.babId || '',
+        namaBab: matchedBab?.namaBab || q.namaBab || q.materi,
+        lingkupMateri: matchedBab?.lingkupMateri || q.materi,
+        tujuanPembelajaran: q.tujuanPembelajaran || '',
+        levelKognitif: q.levelKognitif,
+        tingkatanSoal: q.tingkatanSoal,
+        bobot: q.bobot,
+        useOptionE: q.type === 'PG' ? true : q.useOptionE,
+      };
+    });
+
+    const res = await fetch('/api/gemini/analyze-and-generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mataPelajaran: metadata.mataPelajaran,
+        kelas: metadata.kelas,
+        fase: metadata.fase,
+        kurikulum: metadata.kurikulum,
+        babMateriList: babList.map((b) => ({
+          id: b.id,
+          namaBab: b.namaBab,
+          lingkupMateri: b.lingkupMateri,
+          tpMode: b.tpMode || 'otomatis',
+          tujuanPembelajaranList: b.tujuanPembelajaranList || [],
+          jumlahSoal: b.jumlahSoal,
+        })),
+        questionSlots,
+        includeOverview: start === 0,
+      }),
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(
+        data?.error || 'Gagal menganalisis Bab, Lingkup Materi & TP melalui Gemini.'
+      );
+    }
+
+    if (start === 0) {
+      overview = convertAsciiMathToUnicode(String(data.overview || '').trim());
+      if (Array.isArray(data.perBabNotes)) {
+        perBabNotes = data.perBabNotes.map((n: ExamAnalysisSummary['perBabNotes'][number]) => ({
+          babId: String(n.babId || ''),
+          namaBab: convertAsciiMathToUnicode(String(n.namaBab || '')),
+          lingkupMateri: convertAsciiMathToUnicode(String(n.lingkupMateri || '')),
+          fokusKompetensi: convertAsciiMathToUnicode(String(n.fokusKompetensi || '')),
+          cakupanKognitif: convertAsciiMathToUnicode(String(n.cakupanKognitif || '')),
+          jumlahSoal: Number(n.jumlahSoal) || 0,
+        }));
+      }
+    }
+
+    if (Array.isArray(data.items)) {
+      for (const item of data.items as AnalyzeGenerateApiItem[]) {
+        if (item && Number(item.nomor)) {
+          itemMap.set(Number(item.nomor), item);
+        }
+      }
+    }
+
+    if (onProgress) {
+      onProgress(Math.min(total, start + chunk.length), total);
+    }
+  }
+
+  const updatedQuestions = syncedQuestions.map((q) => {
+    const generated = itemMap.get(q.nomor);
+    if (!generated) return q;
+
+    const cleanIndikator =
+      convertAsciiMathToUnicode(generated.indikator || '').trim() || q.indikator;
+    const cleanRumusan =
+      convertAsciiMathToUnicode(generated.rumusanSoal || '').trim() || q.rumusanSoal;
+    const cleanPembahasan =
+      convertAsciiMathToUnicode(generated.pembahasan || '').trim() || q.pembahasan;
+
+    const nextQ: QuestionItem = {
+      ...q,
+      indikator: cleanIndikator,
+      rumusanSoal: cleanRumusan,
+      pembahasan: cleanPembahasan,
+      isAutoDraft: false,
+    };
+
+    if (q.type === 'PG' && Array.isArray(generated.opsi) && generated.opsi.length > 0) {
+      nextQ.useOptionE = true;
+      nextQ.opsiPg = parseAiOptionsToOpsiPg(generated.opsi, q.opsiPg, true);
+      nextQ.kunciPg = extractPgKeyLetter(generated.kunciPg || q.kunciPg);
+    } else if (q.type === 'JAWABAN_SINGKAT' && generated.kunciSingkat?.trim()) {
+      nextQ.kunciSingkat = convertAsciiMathToUnicode(generated.kunciSingkat.trim());
+    } else if (
+      q.type === 'MENJODOHKAN' &&
+      Array.isArray(generated.pasanganMenjodohkan) &&
+      generated.pasanganMenjodohkan.length > 0
+    ) {
+      nextQ.pasanganMenjodohkan = generated.pasanganMenjodohkan.map((p, idx) => ({
+        id: `${q.id}_ai_p${idx + 1}`,
+        premise: convertAsciiMathToUnicode(String(p.premise || '').trim()),
+        match: convertAsciiMathToUnicode(String(p.match || '').trim()),
+      }));
+    } else if (q.type === 'ESAY' && generated.kunciEsai?.trim()) {
+      nextQ.kunciEsai = convertAsciiMathToUnicode(generated.kunciEsai.trim());
+    }
+
+    return nextQ;
+  });
+
+  if (perBabNotes.length === 0) {
+    perBabNotes = babList.map((b, idx) => {
+      const babQs = updatedQuestions.filter((q) => q.babId === b.id || q.namaBab === b.namaBab);
+      const levels = Array.from(new Set(babQs.map((q) => q.levelKognitif))).sort();
+      return {
+        babId: b.id,
+        namaBab: b.namaBab || `Bab ${idx + 1}`,
+        lingkupMateri: b.lingkupMateri || '-',
+        fokusKompetensi: (b.tujuanPembelajaranList || []).slice(0, 2).join('; ') || b.lingkupMateri || '-',
+        cakupanKognitif: levels.length > 0 ? levels.join(', ') : 'C1–C6',
+        jumlahSoal: babQs.length,
+      };
+    });
+  }
+
+  return {
+    questions: updatedQuestions,
+    analysisSummary: {
+      analyzedAt: new Date().toISOString(),
+      mode: 'ai',
+      overview:
+        overview ||
+        `Analisis AI selesai untuk ${babList.length} Bab/Lingkup Materi & TP: ${updatedQuestions.length} indikator kisi-kisi, kartu soal, dan butir soal telah disusun.`,
+      perBabNotes,
+    },
   };
 }
