@@ -468,7 +468,12 @@ export default function App() {
     const reader = new FileReader();
     reader.onload = (e) => {
       try {
-        const text = e.target?.result as string;
+        const text = String(e.target?.result || '').trim();
+        if (!text || text.startsWith('<')) {
+          throw new Error(
+            'Berkas yang dipilih bukan file JSON yang valid (berisi dokumen HTML/teks lain). Pilih berkas berakhiran .json.'
+          );
+        }
         const imported = JSON.parse(text) as ExamProjectState;
         if (!imported.metadata || !Array.isArray(imported.questions)) {
           throw new Error('Format file JSON tidak valid.');

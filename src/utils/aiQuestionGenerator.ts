@@ -10,6 +10,114 @@ import {
 } from './imageHelpers';
 import { convertAsciiMathToUnicode } from './mathSymbols';
 
+export function buildApiUrl(apiPath: string): string {
+  const cleanPath = apiPath.replace(/^\/+/, '');
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    try {
+      return new URL(cleanPath, document.baseURI).toString();
+    } catch {
+      // fallback to root-relative
+    }
+  }
+  return `/${cleanPath}`;
+}
+
+export async function parseJsonApiResponse<T>(
+  res: Response,
+  fallbackError: string
+): Promise<T> {
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const rawText = await res.text();
+  const trimmed = rawText.trim();
+
+  if (
+    /^<!doctype\b/i.test(trimmed) ||
+    /^<html\b/i.test(trimmed) ||
+    (!contentType.includes('application/json') && trimmed.startsWith('<'))
+  ) {
+    throw new Error(
+      `Layanan API belum siap atau mengembalikan halaman HTML (HTTP ${res.status}). Silakan muat ulang halaman lalu coba kembali.`
+    );
+  }
+
+  if (!trimmed) {
+    if (!res.ok) {
+      throw new Error(`${fallbackError} (HTTP ${res.status})`);
+    }
+    throw new Error(`${fallbackError} (respons server kosong).`);
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    throw new Error(
+      `${fallbackError} Respons server tidak berformat JSON valid (HTTP ${res.status}).`
+    );
+  }
+
+  if (!res.ok) {
+    const errObj = parsed as { error?: string; message?: string };
+    throw new Error(
+      errObj?.error || errObj?.message || `${fallbackError} (HTTP ${res.status})`
+    );
+  }
+
+  return parsed as T;
+}
+
+function isHtmlPayloadText(text: string, contentType: string): boolean {
+  const trimmed = text.trim();
+  return (
+    /^<!doctype\b/i.test(trimmed) ||
+    /^<html\b/i.test(trimmed) ||
+    (!contentType.toLowerCase().includes('application/json') && trimmed.startsWith('<'))
+  );
+}
+
+export async function postJsonApi<T>(
+  apiPath: string,
+  payload: unknown,
+  fallbackError: string
+): Promise<T> {
+  const cleanPath = apiPath.replace(/^\/+/, '');
+  const primaryUrl = buildApiUrl(cleanPath);
+  const rootUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/${cleanPath}`
+      : `/${cleanPath}`;
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
+  const body = JSON.stringify(payload);
+
+  const sendPost = (url: string) =>
+    fetch(url, {
+      method: 'POST',
+      headers,
+      body,
+    });
+
+  let res = await sendPost(primaryUrl);
+  const clone = res.clone();
+  const ct = clone.headers.get('content-type') || '';
+  const txt = await clone.text();
+
+  if (isHtmlPayloadText(txt, ct)) {
+    // Jika proxy mengembalikan warmup.html (Starting Server...), tunggu sebentar dan coba ulang
+    if (/Starting Server|warmup/i.test(txt)) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      res = await sendPost(primaryUrl);
+    } else if (primaryUrl !== rootUrl) {
+      res = await sendPost(rootUrl);
+    }
+  }
+
+  return parseJsonApiResponse<T>(res, fallbackError);
+}
+
 export function indicatorRequiresImage(
   indikator?: string,
   rumusan?: string
@@ -67,19 +175,15 @@ export async function callGeminiImageEndpoint(params: {
   indikator?: string;
   variationHint?: string;
 }): Promise<string> {
-  const res = await fetch('/api/gemini/generate-image', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data?.error || 'Gagal membuat gambar dengan Gemini.');
-  }
+  const data = await postJsonApi<{ imageUrl?: string }>(
+    '/api/gemini/generate-image',
+    params,
+    'Gagal membuat gambar dengan Gemini.'
+  );
   if (!data?.imageUrl) {
     throw new Error('Server tidak mengembalikan URL gambar.');
   }
-  return data.imageUrl as string;
+  return data.imageUrl;
 }
 
 export async function generateAiQuestionWithVisual(
@@ -93,10 +197,9 @@ export async function generateAiQuestionWithVisual(
   patch: Partial<QuestionItem>;
   aiResponse: GeneratedQuestionAiResponse;
 }> {
-  const res = await fetch('/api/gemini/generate-question', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  const data = await postJsonApi<GeneratedQuestionAiResponse & { error?: string }>(
+    '/api/gemini/generate-question',
+    {
       mataPelajaran: metadata.mataPelajaran,
       kelas: metadata.kelas,
       fase: metadata.fase,
@@ -110,15 +213,9 @@ export async function generateAiQuestionWithVisual(
       useOptionE: question.useOptionE,
       forceImage: Boolean(options?.forceImage),
       preferredVisualType: options?.preferredVisualType,
-    }),
-  });
-
-  const data = (await res.json()) as GeneratedQuestionAiResponse & {
-    error?: string;
-  };
-  if (!res.ok) {
-    throw new Error(data?.error || 'Gagal membuat soal otomatis dengan Gemini.');
-  }
+    },
+    'Gagal membuat soal otomatis dengan Gemini.'
+  );
 
   const cleanSoal = convertAsciiMathToUnicode(data.soal || '') || question.rumusanSoal;
   const cleanKunci = convertAsciiMathToUnicode(data.kunci || '');
@@ -188,10 +285,13 @@ export async function regenerateQuestionImage(
 
   // Jika SVG, minta model menyusun ulang SVG yang akurat & konsisten dengan soal & kunci
   if (isCurrentlySvg) {
-    const planRes = await fetch('/api/gemini/regenerate-visual', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    const planData = await postJsonApi<{
+      jenis_gambar?: string;
+      deskripsi_gambar?: string;
+      kode_svg?: string;
+    }>(
+      '/api/gemini/regenerate-visual',
+      {
         mataPelajaran: metadata.mataPelajaran,
         materi: question.materi,
         indikator: question.indikator,
@@ -202,12 +302,9 @@ export async function regenerateQuestionImage(
             : question.kunciSingkat || question.kunciEsai,
         jenis_gambar: 'svg',
         deskripsi_gambar: question.deskripsiGambar,
-      }),
-    });
-    const planData = await planRes.json();
-    if (!planRes.ok) {
-      throw new Error(planData?.error || 'Gagal membuat ulang diagram SVG.');
-    }
+      },
+      'Gagal membuat ulang diagram SVG.'
+    );
     if (planData.kode_svg) {
       const cleanSvg = sanitizeSvgMarkup(convertAsciiMathToUnicode(planData.kode_svg));
       return {
@@ -246,10 +343,13 @@ export async function regenerateQuestionImage(
   }
 
   // Jika belum punya rencana visual (misal dari gambar manual atau belum ada gambar), rencanakan visual (svg atau ai) lalu render
-  const planRes = await fetch('/api/gemini/regenerate-visual', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  const planData = await postJsonApi<{
+    jenis_gambar?: string;
+    deskripsi_gambar?: string;
+    kode_svg?: string;
+  }>(
+    '/api/gemini/regenerate-visual',
+    {
       mataPelajaran: metadata.mataPelajaran,
       materi: question.materi,
       indikator: question.indikator,
@@ -258,12 +358,9 @@ export async function regenerateQuestionImage(
         question.type === 'PG'
           ? `${question.kunciPg}. ${question.opsiPg[question.kunciPg]}`
           : question.kunciSingkat || question.kunciEsai,
-    }),
-  });
-  const planData = await planRes.json();
-  if (!planRes.ok) {
-    throw new Error(planData?.error || 'Gagal merencanakan gambar soal.');
-  }
+    },
+    'Gagal merencanakan gambar soal.'
+  );
 
   if (planData.jenis_gambar === 'svg' && planData.kode_svg) {
     const cleanSvg = sanitizeSvgMarkup(convertAsciiMathToUnicode(planData.kode_svg));
@@ -349,10 +446,13 @@ export async function analyzeAndGenerateExamPackage(
       };
     });
 
-    const res = await fetch('/api/gemini/analyze-and-generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    const data = await postJsonApi<{
+      overview?: string;
+      perBabNotes?: ExamAnalysisSummary['perBabNotes'];
+      items?: AnalyzeGenerateApiItem[];
+    }>(
+      '/api/gemini/analyze-and-generate',
+      {
         mataPelajaran: metadata.mataPelajaran,
         kelas: metadata.kelas,
         fase: metadata.fase,
@@ -367,15 +467,9 @@ export async function analyzeAndGenerateExamPackage(
         })),
         questionSlots,
         includeOverview: start === 0,
-      }),
-    });
-
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(
-        data?.error || 'Gagal menganalisis Bab, Lingkup Materi & TP melalui Gemini.'
-      );
-    }
+      },
+      'Gagal menganalisis Bab, Lingkup Materi & TP melalui Gemini.'
+    );
 
     if (start === 0) {
       overview = convertAsciiMathToUnicode(String(data.overview || '').trim());

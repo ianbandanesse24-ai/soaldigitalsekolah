@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
@@ -51,19 +51,34 @@ function extractApiErrorInfo(err: unknown): { status: number; message: string } 
     message?: string;
     error?: { code?: number; message?: string; status?: string };
   };
-  const status =
+  let status =
     Number(anyErr?.status) ||
     Number(anyErr?.code) ||
     Number(anyErr?.error?.code) ||
     500;
-  const rawMessage =
+  let rawMessage =
     anyErr?.error?.message ||
     anyErr?.message ||
     'Terjadi kesalahan saat menghubungi layanan Gemini.';
 
+  // SDK @google/genai terkadang menyertakan JSON stringified di dalam err.message
+  if (typeof rawMessage === 'string' && rawMessage.trim().startsWith('{')) {
+    try {
+      const inner = JSON.parse(rawMessage) as {
+        error?: { code?: number; message?: string; status?: string };
+        message?: string;
+      };
+      if (inner?.error?.code) status = Number(inner.error.code) || status;
+      if (inner?.error?.message) rawMessage = inner.error.message;
+      else if (inner?.message) rawMessage = inner.message;
+    } catch {
+      // ignore if not JSON
+    }
+  }
+
   if (status === 403 || /PERMISSION_DENIED|API_KEY_INVALID/i.test(rawMessage)) {
     return {
-      status: status === 400 ? 400 : 403,
+      status: 401,
       message:
         'Akses API Gemini ditolak atau kunci API tidak valid. Silakan periksa API key pada panel Settings > Secrets.',
     };
@@ -75,16 +90,47 @@ function extractApiErrorInfo(err: unknown): { status: number; message: string } 
         'Kuota API Gemini tercapai sementara (429). Tunggu beberapa saat atau gunakan API key berbayar di panel Settings > Secrets.',
     };
   }
+  if (status === 503 || /UNAVAILABLE|high demand/i.test(rawMessage)) {
+    return {
+      status: 429,
+      message:
+        'Layanan model Gemini sedang mengalami lonjakan permintaan sementara. Silakan coba klik ulang beberapa saat lagi.',
+    };
+  }
   if (status === 404 || /NOT_FOUND/i.test(rawMessage)) {
     return {
       status: 404,
       message: `Model Gemini tidak ditemukan atau tidak didukung (${rawMessage}).`,
     };
   }
+
+  // Nginx proxy_intercept_errors mencegat status 403, 502, 503, 504 menjadi halaman HTML.
+  // Petakan ke status aman agar JSON error dari Express selalu sampai ke klien.
+  const safeStatus =
+    status === 403
+      ? 401
+      : status === 502 || status === 503 || status === 504
+      ? 500
+      : status >= 400 && status < 600
+      ? status
+      : 500;
+
   return {
-    status: status >= 400 && status < 600 ? status : 500,
+    status: safeStatus,
     message: rawMessage,
   };
+}
+
+function isTransientDemandError(err: unknown): boolean {
+  const anyErr = err as { status?: number; code?: number; message?: string };
+  const raw = String(anyErr?.message || '');
+  const code = Number(anyErr?.status) || Number(anyErr?.code) || 0;
+  return (
+    code === 503 ||
+    code === 429 ||
+    code === 500 ||
+    /UNAVAILABLE|high demand|RESOURCE_EXHAUSTED|503|502|504/i.test(raw)
+  );
 }
 
 async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
@@ -94,16 +140,63 @@ async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
       return await fn();
     } catch (err) {
       lastError = err;
-      const info = extractApiErrorInfo(err);
-      if (info.status >= 400 && info.status < 500 && info.status !== 429) {
+      if (!isTransientDemandError(err)) {
         throw err;
       }
       if (attempt < maxAttempts) {
-        await new Promise((resolve) => setTimeout(resolve, 600 * attempt));
+        await new Promise((resolve) => setTimeout(resolve, 700 * attempt));
       }
     }
   }
   throw lastError;
+}
+
+async function generateTextWithFallback(
+  ai: GoogleGenAI,
+  buildRequest: (model: string) => Parameters<GoogleGenAI['models']['generateContent']>[0]
+) {
+  try {
+    return await withRetry(() => ai.models.generateContent(buildRequest('gemini-4-hydrogen')), 2);
+  } catch (err) {
+    if (isTransientDemandError(err)) {
+      return await withRetry(
+        () => ai.models.generateContent(buildRequest('gemini-3.1-flash-lite')),
+        2
+      );
+    }
+    throw err;
+  }
+}
+
+function safeParseGeminiJson<T = Record<string, unknown>>(
+  rawText: string,
+  contextLabel = 'respons Gemini'
+): T {
+  let cleaned = String(rawText || '').trim();
+  if (!cleaned) {
+    throw new Error(`Model tidak mengembalikan data JSON pada ${contextLabel}.`);
+  }
+  const fenceMatch = cleaned.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  if (fenceMatch) {
+    cleaned = fenceMatch[1].trim();
+  }
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      const sliced = cleaned.slice(firstBrace, lastBrace + 1);
+      try {
+        return JSON.parse(sliced) as T;
+      } catch {
+        // fall through to clear error below
+      }
+    }
+    throw new Error(
+      `Format JSON dari ${contextLabel} tidak valid atau terpotong. Silakan coba ulangi.`
+    );
+  }
 }
 
 function stripLatexToUnicode(text: string): string {
@@ -239,7 +332,7 @@ ATURAN WAJIB PENYAJIAN MATEMATIKA, SAINS & VISUAL:
    - Untuk Pilihan Ganda, "kunci" cukup berisi SATU HURUF kapital ("A", "B", "C", "D", atau "E").`;
 
 const app = express();
-app.use(express.json({ limit: '15mb' }));
+app.use(express.json({ limit: '30mb' }));
 
 app.post('/api/gemini/generate-question', async (req: Request, res: Response) => {
   try {
@@ -288,67 +381,74 @@ app.post('/api/gemini/generate-question', async (req: Request, res: Response) =>
       .filter(Boolean)
       .join('\n');
 
-    const response = await withRetry(() =>
-      ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: userPrompt,
-        config: {
-          systemInstruction: QUESTION_SYSTEM_INSTRUCTION,
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              soal: {
-                type: Type.STRING,
-                description: 'Teks lengkap rumusan soal tanpa LaTeX (pakai simbol Unicode).',
-              },
-              butuh_gambar: {
-                type: Type.BOOLEAN,
-                description: 'true jika soal memerlukan gambar/diagram/grafik/tabel/peta, false jika tidak.',
-              },
-              jenis_gambar: {
-                type: Type.STRING,
-                description: 'Harus bernilai "ai" atau "svg".',
-              },
-              deskripsi_gambar: {
-                type: Type.STRING,
-                description: 'Deskripsi sangat rinci tentang gambar (objek, nomor/huruf label, gaya buku pelajaran, latar putih).',
-              },
-              kode_svg: {
-                type: Type.STRING,
-                description: 'Kode SVG lengkap yang valid (<svg ...>...</svg>) jika jenis_gambar = "svg", atau string kosong jika "ai".',
-              },
-              opsi: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-                description: 'Daftar pilihan jawaban diawali huruf, misal ["A. ...", "B. ...", ...]. Kosong [] jika bukan PG.',
-              },
-              kunci: {
-                type: Type.STRING,
-                description: 'Huruf kunci jawaban benar untuk PG (A/B/C/D/E), atau teks kunci untuk isian/esai.',
-              },
-              pembahasan: {
-                type: Type.STRING,
-                description: 'Pembahasan runtut tanpa LaTeX: rumus di baris sendiri, keterangan variabel, langkah bernomor, dan hasil akhir jelas.',
-              },
+    const response = await generateTextWithFallback(ai, (model) => ({
+      model,
+      contents: userPrompt,
+      config: {
+        systemInstruction: QUESTION_SYSTEM_INSTRUCTION,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            soal: {
+              type: Type.STRING,
+              description: 'Teks lengkap rumusan soal tanpa LaTeX (pakai simbol Unicode).',
             },
-            required: [
-              'soal',
-              'butuh_gambar',
-              'jenis_gambar',
-              'deskripsi_gambar',
-              'kode_svg',
-              'opsi',
-              'kunci',
-              'pembahasan',
-            ],
+            butuh_gambar: {
+              type: Type.BOOLEAN,
+              description: 'true jika soal memerlukan gambar/diagram/grafik/tabel/peta, false jika tidak.',
+            },
+            jenis_gambar: {
+              type: Type.STRING,
+              description: 'Harus bernilai "ai" atau "svg".',
+            },
+            deskripsi_gambar: {
+              type: Type.STRING,
+              description: 'Deskripsi sangat rinci tentang gambar (objek, nomor/huruf label, gaya buku pelajaran, latar putih).',
+            },
+            kode_svg: {
+              type: Type.STRING,
+              description: 'Kode SVG lengkap yang valid (<svg ...>...</svg>) jika jenis_gambar = "svg", atau string kosong jika "ai".',
+            },
+            opsi: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: 'Daftar pilihan jawaban diawali huruf, misal ["A. ...", "B. ...", ...]. Kosong [] jika bukan PG.',
+            },
+            kunci: {
+              type: Type.STRING,
+              description: 'Huruf kunci jawaban benar untuk PG (A/B/C/D/E), atau teks kunci untuk isian/esai.',
+            },
+            pembahasan: {
+              type: Type.STRING,
+              description: 'Pembahasan runtut tanpa LaTeX: rumus di baris sendiri, keterangan variabel, langkah bernomor, dan hasil akhir jelas.',
+            },
           },
+          required: [
+            'soal',
+            'butuh_gambar',
+            'jenis_gambar',
+            'deskripsi_gambar',
+            'kode_svg',
+            'opsi',
+            'kunci',
+            'pembahasan',
+          ],
         },
-      })
-    );
+      },
+    }));
 
-    const rawText = (response.text ?? '{}').trim();
-    const parsed = JSON.parse(rawText);
+    const rawText = (response.text ?? '').trim();
+    const parsed = safeParseGeminiJson<{
+      soal?: string;
+      butuh_gambar?: boolean;
+      jenis_gambar?: string;
+      deskripsi_gambar?: string;
+      kode_svg?: string;
+      opsi?: unknown[];
+      kunci?: string;
+      pembahasan?: string;
+    }>(rawText, 'pembuatan soal');
     const sanitizedSvg =
       parsed.jenis_gambar === 'svg' && parsed.kode_svg
         ? sanitizeSvgMarkup(stripLatexToUnicode(parsed.kode_svg))
@@ -434,7 +534,7 @@ app.post('/api/gemini/generate-image', async (req: Request, res: Response) => {
     }
 
     if (!imageUrl) {
-      res.status(502).json({
+      res.status(500).json({
         error: 'Model gambar Gemini tidak mengembalikan data gambar. Silakan coba buat ulang gambar.',
       });
       return;
@@ -461,41 +561,43 @@ app.post('/api/gemini/regenerate-visual', async (req: Request, res: Response) =>
 
     const ai = getGeminiClient();
 
-    const visualPlanResponse = await withRetry(() =>
-      ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: [
-          `Buat ulang komponen visual untuk butir soal berikut agar jelas, akurat, dan konsisten dengan kunci jawaban.`,
-          `- Mata Pelajaran: ${mataPelajaran}`,
-          `- Materi: ${materi}`,
-          `- Indikator: ${indikator}`,
-          `- Teks Soal: ${soal}`,
-          `- Kunci Jawaban: ${kunci}`,
-          jenis_gambar === 'svg' || jenis_gambar === 'ai'
-            ? `- Gunakan jenis_gambar: "${jenis_gambar}"`
-            : `- Tentukan jenis_gambar ("svg" untuk grafik/tabel/geometri/rangkaian listrik, atau "ai" untuk ilustrasi/diagram biologi/peta/lainnya).`,
-          deskripsi_gambar ? `- Deskripsi sebelumnya: ${deskripsi_gambar}` : '',
-        ]
-          .filter(Boolean)
-          .join('\n'),
-        config: {
-          systemInstruction:
-            'Keluarkan JSON dengan field jenis_gambar ("ai" atau "svg"), deskripsi_gambar (deskripsi sangat rinci bergaya buku pelajaran berlatar putih dengan nomor/label jelas), dan kode_svg (SVG lengkap valid berlatar putih #ffffff, warna kontras tegas, label Unicode jelas tanpa tumpang tindih, dan DILARANG memakai sintaks LaTeX seperti $ atau \\frac jika jenis_gambar="svg").',
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              jenis_gambar: { type: Type.STRING },
-              deskripsi_gambar: { type: Type.STRING },
-              kode_svg: { type: Type.STRING },
-            },
-            required: ['jenis_gambar', 'deskripsi_gambar', 'kode_svg'],
+    const visualPlanResponse = await generateTextWithFallback(ai, (model) => ({
+      model,
+      contents: [
+        `Buat ulang komponen visual untuk butir soal berikut agar jelas, akurat, dan konsisten dengan kunci jawaban.`,
+        `- Mata Pelajaran: ${mataPelajaran}`,
+        `- Materi: ${materi}`,
+        `- Indikator: ${indikator}`,
+        `- Teks Soal: ${soal}`,
+        `- Kunci Jawaban: ${kunci}`,
+        jenis_gambar === 'svg' || jenis_gambar === 'ai'
+          ? `- Gunakan jenis_gambar: "${jenis_gambar}"`
+          : `- Tentukan jenis_gambar ("svg" untuk grafik/tabel/geometri/rangkaian listrik, atau "ai" untuk ilustrasi/diagram biologi/peta/lainnya).`,
+        deskripsi_gambar ? `- Deskripsi sebelumnya: ${deskripsi_gambar}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      config: {
+        systemInstruction:
+          'Keluarkan JSON dengan field jenis_gambar ("ai" atau "svg"), deskripsi_gambar (deskripsi sangat rinci bergaya buku pelajaran berlatar putih dengan nomor/label jelas), dan kode_svg (SVG lengkap valid berlatar putih #ffffff, warna kontras tegas, label Unicode jelas tanpa tumpang tindih, dan DILARANG memakai sintaks LaTeX seperti $ atau \\frac jika jenis_gambar="svg").',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            jenis_gambar: { type: Type.STRING },
+            deskripsi_gambar: { type: Type.STRING },
+            kode_svg: { type: Type.STRING },
           },
+          required: ['jenis_gambar', 'deskripsi_gambar', 'kode_svg'],
         },
-      })
-    );
+      },
+    }));
 
-    const parsed = JSON.parse((visualPlanResponse.text ?? '{}').trim());
+    const parsed = safeParseGeminiJson<{
+      jenis_gambar?: string;
+      deskripsi_gambar?: string;
+      kode_svg?: string;
+    }>((visualPlanResponse.text ?? '').trim(), 'pembuatan ulang visual');
     const finalJenis = parsed.jenis_gambar === 'svg' ? 'svg' : 'ai';
     const sanitizedSvg =
       finalJenis === 'svg'
@@ -537,21 +639,19 @@ app.post('/api/gemini/transcribe-acuan', async (req: Request, res: Response) => 
       `4. DILARANG MEMAKAI LATEX (tanpa $, $$, \\frac, \\sqrt, \\sum, \\(, \\[). Tulis seluruh rumus matematika/kimia/fisika memakai teks biasa dan simbol Unicode (x², x₁, √x, ½, ¾, ± × ÷ ≠ ≈ ≤ ≥ π θ α β γ Δ Σ ∫ ∂ ∇ ∈ ∉ ⊂ ∪ ∩ → ⇒ ⇔ ° ⇌ H₂O H₂SO₄ Fe³⁺).`,
     ].join('\n');
 
-    const response = await withRetry(() =>
-      ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: {
-          parts: [
-            { inlineData: { mimeType, data: base64Data } },
-            { text: prompt },
-          ],
-        },
-      })
-    );
+    const response = await generateTextWithFallback(ai, (model) => ({
+      model,
+      contents: {
+        parts: [
+          { inlineData: { mimeType, data: base64Data } },
+          { text: prompt },
+        ],
+      },
+    }));
 
     const transcribed = stripLatexToUnicode((response.text ?? '').trim());
     if (!transcribed) {
-      res.status(502).json({
+      res.status(500).json({
         error: 'Tidak ada teks yang berhasil ditranskripsi dari berkas tersebut.',
       });
       return;
@@ -661,71 +761,90 @@ ATURAN MUTLAK:
         : `\n"overview" dan "perBabNotes" boleh ringkas karena ini batch lanjutan.`,
     ].join('\n');
 
-    const response = await withRetry(() =>
-      ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: userPrompt,
-        config: {
-          systemInstruction,
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              overview: { type: Type.STRING },
-              perBabNotes: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    babId: { type: Type.STRING },
-                    namaBab: { type: Type.STRING },
-                    lingkupMateri: { type: Type.STRING },
-                    fokusKompetensi: { type: Type.STRING },
-                    cakupanKognitif: { type: Type.STRING },
-                    jumlahSoal: { type: Type.INTEGER },
-                  },
-                  required: ['babId', 'namaBab', 'lingkupMateri', 'fokusKompetensi', 'cakupanKognitif', 'jumlahSoal'],
-                },
-              },
+    const response = await generateTextWithFallback(ai, (model) => ({
+      model,
+      contents: userPrompt,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            overview: { type: Type.STRING },
+            perBabNotes: {
+              type: Type.ARRAY,
               items: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    nomor: { type: Type.INTEGER },
-                    indikator: { type: Type.STRING },
-                    rumusanSoal: { type: Type.STRING },
-                    opsi: {
-                      type: Type.ARRAY,
-                      items: { type: Type.STRING },
-                    },
-                    kunciPg: { type: Type.STRING },
-                    kunciSingkat: { type: Type.STRING },
-                    pasanganMenjodohkan: {
-                      type: Type.ARRAY,
-                      items: {
-                        type: Type.OBJECT,
-                        properties: {
-                          premise: { type: Type.STRING },
-                          match: { type: Type.STRING },
-                        },
-                        required: ['premise', 'match'],
-                      },
-                    },
-                    kunciEsai: { type: Type.STRING },
-                    pembahasan: { type: Type.STRING },
-                  },
-                  required: ['nomor', 'indikator', 'rumusanSoal', 'pembahasan'],
+                type: Type.OBJECT,
+                properties: {
+                  babId: { type: Type.STRING },
+                  namaBab: { type: Type.STRING },
+                  lingkupMateri: { type: Type.STRING },
+                  fokusKompetensi: { type: Type.STRING },
+                  cakupanKognitif: { type: Type.STRING },
+                  jumlahSoal: { type: Type.INTEGER },
                 },
+                required: ['babId', 'namaBab', 'lingkupMateri', 'fokusKompetensi', 'cakupanKognitif', 'jumlahSoal'],
               },
             },
-            required: ['overview', 'perBabNotes', 'items'],
+            items: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  nomor: { type: Type.INTEGER },
+                  indikator: { type: Type.STRING },
+                  rumusanSoal: { type: Type.STRING },
+                  opsi: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
+                  },
+                  kunciPg: { type: Type.STRING },
+                  kunciSingkat: { type: Type.STRING },
+                  pasanganMenjodohkan: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        premise: { type: Type.STRING },
+                        match: { type: Type.STRING },
+                      },
+                      required: ['premise', 'match'],
+                    },
+                  },
+                  kunciEsai: { type: Type.STRING },
+                  pembahasan: { type: Type.STRING },
+                },
+                required: ['nomor', 'indikator', 'rumusanSoal', 'pembahasan'],
+              },
+            },
           },
+          required: ['overview', 'perBabNotes', 'items'],
         },
-      })
-    );
+      },
+    }));
 
-    const parsed = JSON.parse((response.text ?? '{}').trim());
+    const parsed = safeParseGeminiJson<{
+      overview?: string;
+      perBabNotes?: {
+        babId?: string;
+        namaBab?: string;
+        lingkupMateri?: string;
+        fokusKompetensi?: string;
+        cakupanKognitif?: string;
+        jumlahSoal?: number;
+      }[];
+      items?: {
+        nomor?: number;
+        indikator?: string;
+        rumusanSoal?: string;
+        opsi?: string[];
+        kunciPg?: string;
+        kunciSingkat?: string;
+        pasanganMenjodohkan?: { premise?: string; match?: string }[];
+        kunciEsai?: string;
+        pembahasan?: string;
+      }[];
+    }>((response.text ?? '').trim(), 'analisis Bab, Materi & TP');
     const normalizedItems = (Array.isArray(parsed.items) ? parsed.items : []).map(
       (item: {
         nomor?: number;
@@ -782,6 +901,51 @@ ATURAN MUTLAK:
     const info = extractApiErrorInfo(err);
     res.status(info.status).json({ error: info.message });
   }
+});
+
+// Pastikan seluruh route /api/* yang tidak cocok selalu mengembalikan JSON (bukan index.html)
+app.use('/api', (req: Request, res: Response) => {
+  res.status(404).json({
+    error: `Endpoint API tidak ditemukan: ${req.method} ${req.originalUrl}`,
+  });
+});
+
+// Middleware penangan error khusus API agar Express tidak mengirim halaman HTML <!DOCTYPE html>
+app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
+  if (res.headersSent) {
+    next(err);
+    return;
+  }
+  const anyErr = err as {
+    type?: string;
+    status?: number;
+    statusCode?: number;
+    message?: string;
+  };
+  if (
+    req.originalUrl.startsWith('/api') ||
+    req.path.startsWith('/api') ||
+    req.headers.accept?.includes('application/json')
+  ) {
+    if (anyErr?.type === 'entity.too.large') {
+      res.status(413).json({
+        error: 'Ukuran data yang dikirim terlalu besar (maksimal 30 MB).',
+      });
+      return;
+    }
+    if (anyErr?.type === 'entity.parse.failed' || err instanceof SyntaxError) {
+      res.status(400).json({
+        error: 'Format permintaan JSON ke server tidak valid.',
+      });
+      return;
+    }
+    const info = extractApiErrorInfo(err);
+    res.status(anyErr?.statusCode || anyErr?.status || info.status || 500).json({
+      error: info.message || 'Terjadi kesalahan internal pada server API.',
+    });
+    return;
+  }
+  next(err);
 });
 
 async function startServer() {

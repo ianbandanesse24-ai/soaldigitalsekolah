@@ -22,6 +22,7 @@ import {
 } from '../types/exam';
 import { parseFormatAcuanFile } from '../utils/fileFormatParser';
 import { convertAsciiMathToUnicode } from '../utils/mathSymbols';
+import { postJsonApi } from '../utils/aiQuestionGenerator';
 
 interface FormatAcuanUploaderProps {
   title: string;
@@ -88,18 +89,14 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
     setErrorMsg(null);
     setIsTranscribing(true);
     try {
-      const res = await fetch('/api/gemini/transcribe-acuan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const data = await postJsonApi<{ text?: string }>(
+        '/api/gemini/transcribe-acuan',
+        {
           dataUrl: acuan.dataUrl,
           fileName: acuan.fileName,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || 'Gagal mentranskripsi isi berkas acuan.');
-      }
+        },
+        'Gagal mentranskripsi isi berkas acuan.'
+      );
       const cleanText = convertAsciiMathToUnicode(String(data.text || '').trim());
       onApplyAcuan({ ...acuan, rawText: cleanText }, columns);
       setShowPreview(true);
