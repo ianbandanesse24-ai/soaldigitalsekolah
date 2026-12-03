@@ -47,13 +47,15 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isLoadingFile, setIsLoadingFile] = useState(false);
+  const [isRegenerating, setIsRegenerating] = useState(false);
 
   const cleanSvg =
     kodeSvg && (jenisGambar === 'svg' || !gambarUrl)
       ? sanitizeSvgMarkup(kodeSvg)
       : '';
   const hasImage = Boolean(cleanSvg || gambarUrl);
-  const isBusy = isLoadingFile || isGeneratingImage;
+  const effectiveGenerating = isGeneratingImage || isRegenerating;
+  const isBusy = isLoadingFile || effectiveGenerating;
 
   const handleFile = async (file: File) => {
     setErrorMsg(null);
@@ -81,12 +83,15 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
   const handleRegenerateClick = async () => {
     if (!onRegenerateImage) return;
     setErrorMsg(null);
+    setIsRegenerating(true);
     try {
       await onRegenerateImage();
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Gagal membuat gambar otomatis.'
       );
+    } finally {
+      setIsRegenerating(false);
     }
   };
 
@@ -192,14 +197,14 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
               onClick={handleRegenerateClick}
               className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
             >
-              {isGeneratingImage ? (
+              {effectiveGenerating ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : hasImage ? (
                 <RefreshCw className="h-3.5 w-3.5" />
               ) : (
                 <Sparkles className="h-3.5 w-3.5" />
               )}
-              {isGeneratingImage
+              {effectiveGenerating
                 ? 'Membuat gambar...'
                 : hasImage
                 ? 'Buat ulang gambar'

@@ -75,10 +75,18 @@ function isHtmlPayloadText(text: string, contentType: string): boolean {
   );
 }
 
+function isRetryableHttpStatus(status: number): boolean {
+  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+}
+
 export async function postJsonApi<T>(
   apiPath: string,
   payload: unknown,
-  fallbackError: string
+  fallbackError: string,
+  options?: {
+    maxAttempts?: number;
+    retryOnQuota429?: boolean;
+  }
 ): Promise<T> {
   const cleanPath = apiPath.replace(/^\/+/, '');
   const primaryUrl = buildApiUrl(cleanPath);
@@ -100,22 +108,58 @@ export async function postJsonApi<T>(
       body,
     });
 
-  let res = await sendPost(primaryUrl);
-  const clone = res.clone();
-  const ct = clone.headers.get('content-type') || '';
-  const txt = await clone.text();
+  const maxAttempts = options?.maxAttempts ?? 5;
+  const retryOnQuota429 = options?.retryOnQuota429 ?? true;
+  let lastError: unknown;
 
-  if (isHtmlPayloadText(txt, ct)) {
-    // Jika proxy mengembalikan warmup.html (Starting Server...), tunggu sebentar dan coba ulang
-    if (/Starting Server|warmup/i.test(txt)) {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      res = await sendPost(primaryUrl);
-    } else if (primaryUrl !== rootUrl) {
-      res = await sendPost(rootUrl);
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      let res = await sendPost(primaryUrl);
+      const clone = res.clone();
+      const ct = clone.headers.get('content-type') || '';
+      const txt = await clone.text();
+
+      if (isHtmlPayloadText(txt, ct)) {
+        if (/Starting Server|warmup/i.test(txt)) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          res = await sendPost(primaryUrl);
+        } else if (primaryUrl !== rootUrl) {
+          res = await sendPost(rootUrl);
+        }
+      }
+
+      const isQuotaLimitMsg = /Kuota API Gemini tercapai|RESOURCE_EXHAUSTED/i.test(txt);
+      const shouldRetryStatus =
+        !res.ok &&
+        isRetryableHttpStatus(res.status) &&
+        (retryOnQuota429 || (res.status !== 429 && !isQuotaLimitMsg));
+
+      if (shouldRetryStatus && attempt < maxAttempts) {
+        const delayMs = 1400 * attempt + Math.floor(Math.random() * 600);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+
+      return await parseJsonApiResponse<T>(res, fallbackError);
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : '';
+      const isQuotaLimitErr = /Kuota API Gemini tercapai|RESOURCE_EXHAUSTED/i.test(msg);
+      const isTransientMsg =
+        (retryOnQuota429 || !isQuotaLimitErr) &&
+        /lonjakan|429|503|502|504|temporarily|UNAVAILABLE|RESOURCE_EXHAUSTED|Failed to fetch|NetworkError|warmup|HTML|ETIMEDOUT/i.test(
+          msg
+        );
+      if (isTransientMsg && attempt < maxAttempts) {
+        const delayMs = 1400 * attempt + Math.floor(Math.random() * 600);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+      throw err;
     }
   }
 
-  return parseJsonApiResponse<T>(res, fallbackError);
+  throw lastError instanceof Error ? lastError : new Error(fallbackError);
 }
 
 export function indicatorRequiresImage(
@@ -178,7 +222,8 @@ export async function callGeminiImageEndpoint(params: {
   const data = await postJsonApi<{ imageUrl?: string }>(
     '/api/gemini/generate-image',
     params,
-    'Gagal membuat gambar dengan Gemini.'
+    'Gagal membuat gambar dengan Gemini.',
+    { maxAttempts: 1, retryOnQuota429: false }
   );
   if (!data?.imageUrl) {
     throw new Error('Server tidak mengembalikan URL gambar.');
@@ -255,15 +300,46 @@ export async function generateAiQuestionWithVisual(
       const desc =
         data.deskripsi_gambar ||
         `Ilustrasi buku pelajaran untuk soal ${metadata.mataPelajaran}: ${cleanSoal}`;
-      const imageUrl = await callGeminiImageEndpoint({
-        deskripsi_gambar: desc,
-        soal: cleanSoal,
-        mataPelajaran: metadata.mataPelajaran,
-        indikator: question.indikator,
-      });
-      patch.kodeSvg = '';
-      patch.gambarUrl = imageUrl;
-      patch.gambarKeterangan = `Ilustrasi stimulus soal nomor ${question.nomor}`;
+      try {
+        const imageUrl = await callGeminiImageEndpoint({
+          deskripsi_gambar: desc,
+          soal: cleanSoal,
+          mataPelajaran: metadata.mataPelajaran,
+          indikator: question.indikator,
+        });
+        patch.kodeSvg = '';
+        patch.gambarUrl = imageUrl;
+        patch.gambarKeterangan = `Ilustrasi stimulus soal nomor ${question.nomor}`;
+      } catch {
+        // Jika model gambar raster terkena batas kuota/lonjakan, fallback otomatis ke diagram vektor SVG Gemini
+        const svgPlan = await postJsonApi<{
+          deskripsi_gambar?: string;
+          kode_svg?: string;
+        }>(
+          '/api/gemini/regenerate-visual',
+          {
+            mataPelajaran: metadata.mataPelajaran,
+            materi: question.materi,
+            indikator: question.indikator,
+            soal: cleanSoal,
+            kunci: cleanKunci,
+            jenis_gambar: 'svg',
+            deskripsi_gambar: desc,
+          },
+          'Gagal membuat diagram SVG stimulus soal.'
+        );
+        if (svgPlan.kode_svg) {
+          const cleanSvg = sanitizeSvgMarkup(convertAsciiMathToUnicode(svgPlan.kode_svg));
+          if (cleanSvg) {
+            patch.jenisGambar = 'svg';
+            patch.kodeSvg = cleanSvg;
+            patch.gambarUrl = svgStringToDataUrl(cleanSvg);
+            patch.gambarKeterangan =
+              convertAsciiMathToUnicode(svgPlan.deskripsi_gambar || '') ||
+              `Diagram stimulus soal nomor ${question.nomor}`;
+          }
+        }
+      }
     }
   } else {
     patch.butuhGambar = false;
@@ -322,27 +398,31 @@ export async function regenerateQuestionImage(
     }
   }
 
-  // Jika AI sudah punya deskripsiGambar, langsung panggil gemini-2.5-flash-image
+  // Jika AI sudah punya deskripsiGambar, coba panggil generator gambar raster lalu fallback otomatis ke diagram SVG bila kuota gambar penuh
   if (question.jenisGambar === 'ai' && question.deskripsiGambar?.trim()) {
-    const imageUrl = await callGeminiImageEndpoint({
-      deskripsi_gambar: question.deskripsiGambar,
-      soal: question.rumusanSoal,
-      mataPelajaran: metadata.mataPelajaran,
-      indikator: question.indikator,
-      variationHint: `Buat versi visual baru yang lebih rapi dan jelas (${Date.now() % 1000}).`,
-    });
-    return {
-      butuhGambar: true,
-      jenisGambar: 'ai',
-      kodeSvg: '',
-      gambarUrl: imageUrl,
-      gambarPosisi: question.gambarPosisi || 'atas',
-      gambarKeterangan:
-        question.gambarKeterangan || `Ilustrasi stimulus soal nomor ${question.nomor}`,
-    };
+    try {
+      const imageUrl = await callGeminiImageEndpoint({
+        deskripsi_gambar: question.deskripsiGambar,
+        soal: question.rumusanSoal,
+        mataPelajaran: metadata.mataPelajaran,
+        indikator: question.indikator,
+        variationHint: `Buat versi visual baru yang lebih rapi dan jelas (${Date.now() % 1000}).`,
+      });
+      return {
+        butuhGambar: true,
+        jenisGambar: 'ai',
+        kodeSvg: '',
+        gambarUrl: imageUrl,
+        gambarPosisi: question.gambarPosisi || 'atas',
+        gambarKeterangan:
+          question.gambarKeterangan || `Ilustrasi stimulus soal nomor ${question.nomor}`,
+      };
+    } catch {
+      // Lanjut ke generator SVG terstruktur di bawah agar visual tetap tersedia
+    }
   }
 
-  // Jika belum punya rencana visual (misal dari gambar manual atau belum ada gambar), rencanakan visual (svg atau ai) lalu render
+  // Rencanakan visual (prioritaskan SVG vektor agar cepat, tajam, dan tidak terkendala kuota gambar raster)
   const planData = await postJsonApi<{
     jenis_gambar?: string;
     deskripsi_gambar?: string;
@@ -358,44 +438,88 @@ export async function regenerateQuestionImage(
         question.type === 'PG'
           ? `${question.kunciPg}. ${question.opsiPg[question.kunciPg]}`
           : question.kunciSingkat || question.kunciEsai,
+      ...(question.jenisGambar === 'ai' && question.deskripsiGambar?.trim()
+        ? { jenis_gambar: 'svg', deskripsi_gambar: question.deskripsiGambar }
+        : {}),
     },
     'Gagal merencanakan gambar soal.'
   );
 
-  if (planData.jenis_gambar === 'svg' && planData.kode_svg) {
+  if (planData.kode_svg) {
     const cleanSvg = sanitizeSvgMarkup(convertAsciiMathToUnicode(planData.kode_svg));
-    return {
-      butuhGambar: true,
-      jenisGambar: 'svg',
-      deskripsiGambar: convertAsciiMathToUnicode(planData.deskripsi_gambar || ''),
-      kodeSvg: cleanSvg,
-      gambarUrl: svgStringToDataUrl(cleanSvg),
-      gambarPosisi: question.gambarPosisi || 'atas',
-      gambarKeterangan:
-        question.gambarKeterangan || `Diagram/Grafik soal nomor ${question.nomor}`,
-    };
+    if (cleanSvg) {
+      return {
+        butuhGambar: true,
+        jenisGambar: 'svg',
+        deskripsiGambar: convertAsciiMathToUnicode(planData.deskripsi_gambar || ''),
+        kodeSvg: cleanSvg,
+        gambarUrl: svgStringToDataUrl(cleanSvg),
+        gambarPosisi: question.gambarPosisi || 'atas',
+        gambarKeterangan:
+          question.gambarKeterangan || `Diagram/Grafik soal nomor ${question.nomor}`,
+      };
+    }
   }
 
   const desc =
     convertAsciiMathToUnicode(planData.deskripsi_gambar || '') ||
     `Ilustrasi buku pelajaran untuk soal ${metadata.mataPelajaran}: ${question.rumusanSoal}`;
-  const imageUrl = await callGeminiImageEndpoint({
-    deskripsi_gambar: desc,
-    soal: question.rumusanSoal,
-    mataPelajaran: metadata.mataPelajaran,
-    indikator: question.indikator,
-  });
+  try {
+    const imageUrl = await callGeminiImageEndpoint({
+      deskripsi_gambar: desc,
+      soal: question.rumusanSoal,
+      mataPelajaran: metadata.mataPelajaran,
+      indikator: question.indikator,
+    });
 
-  return {
-    butuhGambar: true,
-    jenisGambar: 'ai',
-    deskripsiGambar: desc,
-    kodeSvg: '',
-    gambarUrl: imageUrl,
-    gambarPosisi: question.gambarPosisi || 'atas',
-    gambarKeterangan:
-      question.gambarKeterangan || `Ilustrasi stimulus soal nomor ${question.nomor}`,
-  };
+    return {
+      butuhGambar: true,
+      jenisGambar: 'ai',
+      deskripsiGambar: desc,
+      kodeSvg: '',
+      gambarUrl: imageUrl,
+      gambarPosisi: question.gambarPosisi || 'atas',
+      gambarKeterangan:
+        question.gambarKeterangan || `Ilustrasi stimulus soal nomor ${question.nomor}`,
+    };
+  } catch {
+    const svgFallback = await postJsonApi<{
+      deskripsi_gambar?: string;
+      kode_svg?: string;
+    }>(
+      '/api/gemini/regenerate-visual',
+      {
+        mataPelajaran: metadata.mataPelajaran,
+        materi: question.materi,
+        indikator: question.indikator,
+        soal: question.rumusanSoal,
+        kunci:
+          question.type === 'PG'
+            ? `${question.kunciPg}. ${question.opsiPg[question.kunciPg]}`
+            : question.kunciSingkat || question.kunciEsai,
+        jenis_gambar: 'svg',
+        deskripsi_gambar: desc,
+      },
+      'Gagal membuat diagram SVG alternatif.'
+    );
+    const cleanSvg = sanitizeSvgMarkup(
+      convertAsciiMathToUnicode(svgFallback.kode_svg || '')
+    );
+    if (!cleanSvg) {
+      throw new Error('Gagal membuat visual soal otomatis. Silakan coba ulang atau upload gambar mandiri.');
+    }
+    return {
+      butuhGambar: true,
+      jenisGambar: 'svg',
+      deskripsiGambar:
+        convertAsciiMathToUnicode(svgFallback.deskripsi_gambar || '') || desc,
+      kodeSvg: cleanSvg,
+      gambarUrl: svgStringToDataUrl(cleanSvg),
+      gambarPosisi: question.gambarPosisi || 'atas',
+      gambarKeterangan:
+        question.gambarKeterangan || `Diagram/Skema soal nomor ${question.nomor}`,
+    };
+  }
 }
 
 interface AnalyzeGenerateApiItem {
@@ -408,6 +532,37 @@ interface AnalyzeGenerateApiItem {
   pasanganMenjodohkan?: { premise: string; match: string }[];
   kunciEsai?: string;
   pembahasan: string;
+  butuhGambar?: boolean;
+  jenisGambar?: 'ai' | 'svg';
+  deskripsiGambar?: string;
+  kodeSvg?: string;
+}
+
+async function runWithConcurrency<T>(
+  tasks: Array<() => Promise<T>>,
+  concurrency: number
+): Promise<T[]> {
+  const results: T[] = new Array(tasks.length);
+  let nextIndex = 0;
+
+  async function worker() {
+    while (nextIndex < tasks.length) {
+      const current = nextIndex++;
+      results[current] = await tasks[current]();
+    }
+  }
+
+  const workers = Array.from(
+    { length: Math.min(concurrency, tasks.length) },
+    (_, workerIdx) => async () => {
+      if (workerIdx > 0) {
+        await new Promise((resolve) => setTimeout(resolve, workerIdx * 180));
+      }
+      await worker();
+    }
+  );
+  await Promise.all(workers.map((fn) => fn()));
+  return results;
 }
 
 export async function analyzeAndGenerateExamPackage(
@@ -420,14 +575,23 @@ export async function analyzeAndGenerateExamPackage(
 }> {
   const babList = metadata.babMateriList || [];
   const total = syncedQuestions.length;
-  const CHUNK_SIZE = 8;
+  const CHUNK_SIZE = 7;
+  const CHUNK_CONCURRENCY = 1;
   const itemMap = new Map<number, AnalyzeGenerateApiItem>();
 
   let overview = '';
   let perBabNotes: ExamAnalysisSummary['perBabNotes'] = [];
+  let completedCount = 0;
 
+  const chunks: { start: number; items: QuestionItem[] }[] = [];
   for (let start = 0; start < total; start += CHUNK_SIZE) {
-    const chunk = syncedQuestions.slice(start, start + CHUNK_SIZE);
+    chunks.push({
+      start,
+      items: syncedQuestions.slice(start, start + CHUNK_SIZE),
+    });
+  }
+
+  const chunkTasks = chunks.map(({ start, items: chunk }) => async () => {
     const questionSlots = chunk.map((q) => {
       const matchedBab = babList.find(
         (b) => b.id === q.babId || b.namaBab === q.namaBab
@@ -446,6 +610,14 @@ export async function analyzeAndGenerateExamPackage(
       };
     });
 
+    const referencedBabIds = new Set(questionSlots.map((s) => s.babId));
+    const relevantBabs =
+      start === 0
+        ? babList
+        : babList.filter(
+            (b) => referencedBabIds.has(b.id) || questionSlots.some((s) => s.namaBab === b.namaBab)
+          );
+
     const data = await postJsonApi<{
       overview?: string;
       perBabNotes?: ExamAnalysisSummary['perBabNotes'];
@@ -457,7 +629,7 @@ export async function analyzeAndGenerateExamPackage(
         kelas: metadata.kelas,
         fase: metadata.fase,
         kurikulum: metadata.kurikulum,
-        babMateriList: babList.map((b) => ({
+        babMateriList: (relevantBabs.length > 0 ? relevantBabs : babList).map((b) => ({
           id: b.id,
           namaBab: b.namaBab,
           lingkupMateri: b.lingkupMateri,
@@ -493,12 +665,15 @@ export async function analyzeAndGenerateExamPackage(
       }
     }
 
+    completedCount += chunk.length;
     if (onProgress) {
-      onProgress(Math.min(total, start + chunk.length), total);
+      onProgress(Math.min(total, completedCount), total);
     }
-  }
+  });
 
-  const updatedQuestions = syncedQuestions.map((q) => {
+  await runWithConcurrency(chunkTasks, CHUNK_CONCURRENCY);
+
+  let updatedQuestions = syncedQuestions.map((q) => {
     const generated = itemMap.get(q.nomor);
     if (!generated) return q;
 
@@ -537,8 +712,40 @@ export async function analyzeAndGenerateExamPackage(
       nextQ.kunciEsai = convertAsciiMathToUnicode(generated.kunciEsai.trim());
     }
 
+    if (generated.butuhGambar || indicatorRequiresImage(cleanIndikator, cleanRumusan)) {
+      nextQ.butuhGambar = true;
+      nextQ.jenisGambar = generated.jenisGambar === 'svg' ? 'svg' : 'ai';
+      nextQ.deskripsiGambar = convertAsciiMathToUnicode(generated.deskripsiGambar || '');
+      nextQ.gambarPosisi = nextQ.gambarPosisi || 'atas';
+    }
+
     return nextQ;
   });
+
+  // Render seluruh visual yang diminta soal (SVG tabel/grafik/skema & gambar AI) secara paralel
+  const visualTargets = updatedQuestions.filter(
+    (q) => q.butuhGambar && !q.gambarUrl && !q.kodeSvg
+  );
+  if (visualTargets.length > 0) {
+    const visualPatches = new Map<string, Partial<QuestionItem>>();
+    await runWithConcurrency(
+      visualTargets.slice(0, 8).map((q) => async () => {
+        try {
+          const patch = await regenerateQuestionImage(q, metadata);
+          visualPatches.set(q.id, patch);
+        } catch {
+          // Abaikan error visual individual agar paket soal teks tetap tersimpan; guru bisa buat ulang atau upload manual
+        }
+      }),
+      1
+    );
+    if (visualPatches.size > 0) {
+      updatedQuestions = updatedQuestions.map((q) => {
+        const patch = visualPatches.get(q.id);
+        return patch ? { ...q, ...patch } : q;
+      });
+    }
+  }
 
   if (perBabNotes.length === 0) {
     perBabNotes = babList.map((b, idx) => {

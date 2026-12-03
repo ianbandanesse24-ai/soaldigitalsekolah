@@ -2232,10 +2232,34 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
           {analysisError && (
             <div
               role="alert"
-              className="mt-2.5 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-medium text-rose-800"
+              className="mt-2.5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-medium text-rose-800"
             >
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
-              <span>{analysisError}</span>
+              <div className="flex items-start gap-2 min-w-0 flex-1">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
+                <span>{analysisError}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={isAnalyzingAi}
+                  onClick={() => {
+                    setAnalysisError(null);
+                    handleTerapkanPengaturan();
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-50"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  Terapkan Penyusunan Lokal
+                </button>
+                <button
+                  type="button"
+                  disabled={isAnalyzingAi}
+                  onClick={() => void handleAnalyzeAndBuildAll()}
+                  className="inline-flex items-center gap-1 rounded-md bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-800"
+                >
+                  Coba Ulang AI
+                </button>
+              </div>
             </div>
           )}
 

@@ -26,10 +26,16 @@ import {
   tierFromCognitiveLevel,
 } from '../data/defaultExamData';
 import {
+  analyzeAndGenerateExamPackage,
   generateAiQuestionWithVisual,
   indicatorRequiresImage,
   regenerateQuestionImage,
 } from '../utils/aiQuestionGenerator';
+import {
+  buildLocalAnalysisSummary,
+  generateDefaultTujuanPembelajaran,
+  generateSmartDraftContentForQuestion,
+} from '../utils/autoFillAcuan';
 import {
   readAndCompressImageFile,
   resolveQuestionImageForExport,
@@ -108,6 +114,11 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
   const [generatingImageIds, setGeneratingImageIds] = useState<
     Record<string, boolean>
   >({});
+  const [isBulkGenerating, setIsBulkGenerating] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [uploadTargetId, setUploadTargetId] = useState<string | null>(null);
   const manualUploadRef = useRef<HTMLInputElement>(null);
 
@@ -115,6 +126,64 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
     onUpdateQuestions(
       questions.map((item) => (item.id === id ? { ...item, ...patch } : item))
     );
+  };
+
+  const handleBulkFastGenerate = async (onlyDrafts = false) => {
+    const targets = onlyDrafts
+      ? visibleQuestions.filter((q) => q.isAutoDraft)
+      : visibleQuestions;
+    if (targets.length === 0) return;
+
+    setExportError(null);
+    setIsBulkGenerating(true);
+    setBulkProgress({ done: 0, total: targets.length });
+    try {
+      const { questions: generatedList, analysisSummary } =
+        await analyzeAndGenerateExamPackage(metadata, targets, (done, total) => {
+          setBulkProgress({ done, total });
+        });
+      const generatedMap = new Map(generatedList.map((item) => [item.id, item]));
+      onUpdateQuestions(
+        questions.map((item) => generatedMap.get(item.id) || item)
+      );
+      onUpdateMetadata({
+        ...metadata,
+        lastAnalysisSummary: analysisSummary,
+      });
+    } catch (err) {
+      setExportError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal menyusun soal secara paralel dengan AI.'
+      );
+    } finally {
+      setIsBulkGenerating(false);
+      setBulkProgress(null);
+    }
+  };
+
+  const handleBulkLocalFallback = () => {
+    const targetIds = new Set(visibleQuestions.map((q) => q.id));
+    const nextQuestions = questions.map((q, idx) => {
+      if (!targetIds.has(q.id)) return q;
+      const tp =
+        q.tujuanPembelajaran || generateDefaultTujuanPembelajaran(q, metadata);
+      return generateSmartDraftContentForQuestion(
+        { ...q, isAutoDraft: true },
+        metadata,
+        tp,
+        true,
+        true,
+        idx
+      );
+    });
+    const localSummary = buildLocalAnalysisSummary(metadata, nextQuestions);
+    onUpdateQuestions(nextQuestions);
+    onUpdateMetadata({
+      ...metadata,
+      lastAnalysisSummary: localSummary,
+    });
+    setExportError(null);
   };
 
   const handleGenerateAiQuestion = async (q: QuestionItem) => {
@@ -725,6 +794,22 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={isBulkGenerating || visibleQuestions.length === 0}
+              onClick={() => handleBulkFastGenerate(false)}
+              title="Susun seluruh soal pada tampilan ini secara paralel dan cepat"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/90 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 hover:border-indigo-300 disabled:opacity-60 whitespace-nowrap transition-all shadow-2xs"
+            >
+              {isBulkGenerating ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+              )}
+              {isBulkGenerating && bulkProgress
+                ? `Menyusun (${bulkProgress.done}/${bulkProgress.total})...`
+                : 'Susun Cepat AI (Semua Soal)'}
+            </button>
+            <button
+              type="button"
               disabled={isExportingPdf}
               onClick={handleExportPdf}
               className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/80 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 hover:border-rose-300 disabled:opacity-60 whitespace-nowrap transition-all shadow-2xs"
@@ -763,12 +848,30 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
         </div>
 
         {exportError && (
-          <p
+          <div
             role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-medium text-red-800"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-medium text-red-800"
           >
-            {exportError}
-          </p>
+            <span>{exportError}</span>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                disabled={isBulkGenerating || visibleQuestions.length === 0}
+                onClick={handleBulkLocalFallback}
+                className="rounded-md border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-50"
+              >
+                Susun Otomatis Lokal
+              </button>
+              <button
+                type="button"
+                disabled={isBulkGenerating || visibleQuestions.length === 0}
+                onClick={() => void handleBulkFastGenerate(false)}
+                className="rounded-md bg-red-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-800"
+              >
+                Coba Ulang AI
+              </button>
+            </div>
+          </div>
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">

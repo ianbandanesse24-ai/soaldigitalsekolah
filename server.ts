@@ -3,7 +3,7 @@ import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -129,43 +129,225 @@ function isTransientDemandError(err: unknown): boolean {
     code === 503 ||
     code === 429 ||
     code === 500 ||
-    /UNAVAILABLE|high demand|RESOURCE_EXHAUSTED|503|502|504/i.test(raw)
+    code === 502 ||
+    code === 504 ||
+    /UNAVAILABLE|high demand|RESOURCE_EXHAUSTED|overloaded|try again|rate.?limit|quota|ECONNRESET|ETIMEDOUT|fetch failed|network|503|502|504|429/i.test(
+      raw
+    )
   );
 }
 
-async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
+// Batasi permintaan serentak ke Gemini (1 per satu + jeda 500ms) agar tidak memicu rate-limit/lonjakan 503
+const MAX_CONCURRENT_GEMINI = 1;
+const MIN_GEMINI_SPACING_MS = 500;
+let activeGeminiCalls = 0;
+let lastGeminiStartAt = 0;
+const geminiQueue: Array<() => void> = [];
+
+async function scheduleGeminiCall<T>(fn: () => Promise<T>): Promise<T> {
+  if (activeGeminiCalls >= MAX_CONCURRENT_GEMINI) {
+    await new Promise<void>((resolve) => {
+      geminiQueue.push(resolve);
+    });
+  }
+  activeGeminiCalls++;
+  try {
+    const now = Date.now();
+    const waitMs = Math.max(0, lastGeminiStartAt + MIN_GEMINI_SPACING_MS - now);
+    lastGeminiStartAt = now + waitMs;
+    if (waitMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+    return await fn();
+  } finally {
+    activeGeminiCalls--;
+    const next = geminiQueue.shift();
+    if (next) next();
+  }
+}
+
+function withTimeoutPromise<T>(
+  fn: (signal: AbortSignal) => Promise<T>,
+  timeoutMs = 15000
+): Promise<T> {
+  const controller = new AbortController();
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      controller.abort(new Error(`Timeout permintaan Gemini (${timeoutMs} ms)`));
+      reject(new Error(`ETIMEDOUT: Permintaan ke model melebihi ${timeoutMs} ms`));
+    }, timeoutMs);
+
+    fn(controller.signal)
+      .then((res) => {
+        clearTimeout(timer);
+        resolve(res);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
+
+async function withRetry<T>(
+  fn: (signal: AbortSignal) => Promise<T>,
+  maxAttempts = 3,
+  timeoutMs = 20000
+): Promise<T> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      return await fn();
+      return await scheduleGeminiCall(() =>
+        withTimeoutPromise((signal) => fn(signal), timeoutMs)
+      );
     } catch (err) {
       lastError = err;
+      const errMsg = String((err as { message?: string })?.message || '');
+      const errStatus = Number((err as { status?: number; code?: number })?.status || (err as { code?: number })?.code || 0);
+      // Jangan ulangi jika kuota habis permanen (429 RESOURCE_EXHAUSTED) agar klien bisa langsung fallback ke SVG
+      if (errStatus === 429 || /RESOURCE_EXHAUSTED|quota/i.test(errMsg)) {
+        throw err;
+      }
       if (!isTransientDemandError(err)) {
         throw err;
       }
       if (attempt < maxAttempts) {
-        await new Promise((resolve) => setTimeout(resolve, 700 * attempt));
+        const base = attempt === 1 ? 800 : 1600 * attempt;
+        const jitter = Math.floor(Math.random() * 400);
+        await new Promise((resolve) => setTimeout(resolve, base + jitter));
       }
     }
   }
   throw lastError;
 }
 
+const TRANSIENT_COOLDOWN_MS = 60_000;
+const DAILY_QUOTA_COOLDOWN_MS = 30 * 60_000;
+const modelCooldownUntil: Record<string, number> = {};
+
+function isDailyQuotaExhausted(err: unknown): boolean {
+  const msg = String((err as { message?: string })?.message || '');
+  return /GenerateRequestsPerDay|PerDayPerProjectPerModel|daily.*limit|retry in \d+h/i.test(msg);
+}
+
+function markModelDegraded(model: string, err: unknown) {
+  const duration = isDailyQuotaExhausted(err)
+    ? DAILY_QUOTA_COOLDOWN_MS
+    : TRANSIENT_COOLDOWN_MS;
+  modelCooldownUntil[model] = Date.now() + duration;
+}
+
+function markModelHealthy(model: string) {
+  delete modelCooldownUntil[model];
+}
+
+function isModelOnCooldown(model: string): boolean {
+  const until = modelCooldownUntil[model] || 0;
+  return until > Date.now();
+}
+
 async function generateTextWithFallback(
   ai: GoogleGenAI,
-  buildRequest: (model: string) => Parameters<GoogleGenAI['models']['generateContent']>[0]
+  buildRequest: (model: string) => Parameters<GoogleGenAI['models']['generateContent']>[0],
+  baseTimeoutMs = 22000
 ) {
-  try {
-    return await withRetry(() => ai.models.generateContent(buildRequest('gemini-4-hydrogen')), 2);
-  } catch (err) {
-    if (isTransientDemandError(err)) {
-      return await withRetry(
-        () => ai.models.generateContent(buildRequest('gemini-3.1-flash-lite')),
-        2
-      );
+  const applyFastConfig = (model: string, signal: AbortSignal) => {
+    const req = buildRequest(model);
+    if (model === 'gemini-4-hydrogen') {
+      return {
+        ...req,
+        config: {
+          ...(req.config || {}),
+          abortSignal: signal,
+          thinkingConfig: {
+            ...(req.config?.thinkingConfig || {}),
+            thinkingLevel: ThinkingLevel.LOW,
+          },
+        },
+      };
     }
-    throw err;
+    return {
+      ...req,
+      config: {
+        ...(req.config || {}),
+        abortSignal: signal,
+      },
+    };
+  };
+
+  const candidates = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
+  const availableNow = candidates.filter((m) => !isModelOnCooldown(m));
+  const activeModels: string[] =
+    availableNow.length > 0 ? [...availableNow] : ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
+
+  // Batasi total waktu percobaan di server (<= 32 detik) agar selalu selesai sebelum batas timeout proxy Nginx (60 detik)
+  const MAX_SERVER_RETRY_BUDGET_MS = 32_000;
+  const startedAt = Date.now();
+  const perAttemptCap = Math.min(baseTimeoutMs, 16000);
+  const schedule: Array<{ delayBeforeMs: number; timeoutMs: number }> = [
+    { delayBeforeMs: 0, timeoutMs: baseTimeoutMs },
+    { delayBeforeMs: 350, timeoutMs: perAttemptCap },
+    { delayBeforeMs: 1200, timeoutMs: perAttemptCap },
+    { delayBeforeMs: 2400, timeoutMs: perAttemptCap },
+  ];
+
+  const skippedForSession = new Set<string>();
+  let lastError: unknown;
+  let modelCursor = 0;
+
+  for (let i = 0; i < schedule.length; i++) {
+    const usable = activeModels.filter((m) => !skippedForSession.has(m));
+    if (usable.length === 0) break;
+
+    if (i > 0 && Date.now() - startedAt >= MAX_SERVER_RETRY_BUDGET_MS) {
+      break;
+    }
+
+    const model = usable[modelCursor % usable.length];
+    modelCursor++;
+
+    const { delayBeforeMs, timeoutMs } = schedule[i];
+    if (i > 0 && delayBeforeMs > 0) {
+      const jitter = Math.floor(Math.random() * 350);
+      await new Promise((resolve) => setTimeout(resolve, delayBeforeMs + jitter));
+    }
+
+    const remainingBudget = MAX_SERVER_RETRY_BUDGET_MS - (Date.now() - startedAt);
+    if (i > 0 && remainingBudget < 4000) {
+      break;
+    }
+    const effectiveTimeout =
+      i === 0 ? timeoutMs : Math.max(5000, Math.min(timeoutMs, remainingBudget));
+
+    try {
+      const result = await scheduleGeminiCall(() =>
+        withTimeoutPromise(
+          (signal) => ai.models.generateContent(applyFastConfig(model, signal)),
+          effectiveTimeout
+        )
+      );
+      markModelHealthy(model);
+      return result;
+    } catch (err) {
+      lastError = err;
+      const errMsg = String((err as { message?: string })?.message || err);
+      const errStatus =
+        (err as { status?: number; code?: number })?.status ||
+        (err as { code?: number })?.code ||
+        'ERR';
+      console.warn(
+        `[Gemini fallback] attempt=${i + 1}/${schedule.length} model=${model} status=${errStatus} msg=${errMsg.slice(0, 180)}`
+      );
+      if (!isTransientDemandError(err)) {
+        throw err;
+      }
+      markModelDegraded(model, err);
+      if (isDailyQuotaExhausted(err)) {
+        skippedForSession.add(model);
+      }
+    }
   }
+  throw lastError;
 }
 
 function safeParseGeminiJson<T = Record<string, unknown>>(
@@ -415,13 +597,13 @@ app.post('/api/gemini/generate-question', async (req: Request, res: Response) =>
               items: { type: Type.STRING },
               description: 'Daftar pilihan jawaban diawali huruf, misal ["A. ...", "B. ...", ...]. Kosong [] jika bukan PG.',
             },
-            kunci: {
-              type: Type.STRING,
-              description: 'Huruf kunci jawaban benar untuk PG (A/B/C/D/E), atau teks kunci untuk isian/esai.',
-            },
             pembahasan: {
               type: Type.STRING,
-              description: 'Pembahasan runtut tanpa LaTeX: rumus di baris sendiri, keterangan variabel, langkah bernomor, dan hasil akhir jelas.',
+              description: 'Tulis pembahasan runtut tanpa LaTeX (rumus, keterangan variabel, langkah bernomor, Hasil akhir: ...) terlebih dahulu sebelum menentukan kunci.',
+            },
+            kunci: {
+              type: Type.STRING,
+              description: 'Huruf kunci jawaban benar untuk PG (A/B/C/D/E) yang 100% cocok dengan Hasil akhir pembahasan, atau teks kunci untuk isian/esai.',
             },
           },
           required: [
@@ -431,8 +613,8 @@ app.post('/api/gemini/generate-question', async (req: Request, res: Response) =>
             'deskripsi_gambar',
             'kode_svg',
             'opsi',
-            'kunci',
             'pembahasan',
+            'kunci',
           ],
         },
       },
@@ -510,18 +692,22 @@ app.post('/api/gemini/generate-image', async (req: Request, res: Response) => {
       .filter(Boolean)
       .join(' ');
 
-    const response = await withRetry(() =>
-      ai.models.generateContent({
-        model: 'gemini-2.5-flash-image',
-        contents: {
-          parts: [{ text: promptParts }],
-        },
-        config: {
-          imageConfig: {
-            aspectRatio: '4:3',
+    const response = await withRetry(
+      (signal) =>
+        ai.models.generateContent({
+          model: 'gemini-2.5-flash-image',
+          contents: {
+            parts: [{ text: promptParts }],
           },
-        },
-      })
+          config: {
+            abortSignal: signal,
+            imageConfig: {
+              aspectRatio: '4:3',
+            },
+          },
+        }),
+      2,
+      15000
     );
 
     let imageUrl = '';
@@ -579,7 +765,9 @@ app.post('/api/gemini/regenerate-visual', async (req: Request, res: Response) =>
         .join('\n'),
       config: {
         systemInstruction:
-          'Keluarkan JSON dengan field jenis_gambar ("ai" atau "svg"), deskripsi_gambar (deskripsi sangat rinci bergaya buku pelajaran berlatar putih dengan nomor/label jelas), dan kode_svg (SVG lengkap valid berlatar putih #ffffff, warna kontras tegas, label Unicode jelas tanpa tumpang tindih, dan DILARANG memakai sintaks LaTeX seperti $ atau \\frac jika jenis_gambar="svg").',
+          jenis_gambar === 'svg'
+            ? 'Keluarkan JSON dengan field jenis_gambar="svg", deskripsi_gambar (ringkas), dan kode_svg (WAJIB berisi kode SVG lengkap dan valid <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 320" width="520" height="320">...</svg> berlatar putih #ffffff, warna kontras tegas, label Unicode jelas tanpa tumpang tindih, dan DILARANG memakai LaTeX).'
+            : 'Keluarkan JSON dengan field jenis_gambar ("ai" atau "svg"), deskripsi_gambar (deskripsi sangat rinci bergaya buku pelajaran berlatar putih dengan nomor/label jelas), dan kode_svg (SVG lengkap valid berlatar putih #ffffff, warna kontras tegas, label Unicode jelas tanpa tumpang tindih, dan DILARANG memakai sintaks LaTeX seperti $ atau \\frac jika jenis_gambar="svg").',
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -723,105 +911,115 @@ app.post('/api/gemini/analyze-and-generate', async (req: Request, res: Response)
       )
       .join('\n');
 
-    const systemInstruction = `Anda adalah pakar asesmen pendidikan SMA Indonesia (${kurikulum}).
-Tugas Anda adalah menganalisis Bab, Lingkup Materi, dan Tujuan Pembelajaran (TP) yang diajarkan guru, lalu menghasilkan pemetaan analisis pembelajaran, kisi-kisi indikator soal (format ABCD), serta butir soal dan pembahasannya yang 100% selaras satu sama lain.
+    const systemInstruction = `Pakar asesmen SMA (${kurikulum}). Buat pemetaan analisis, indikator ABCD, dan soal akurat secara ringkas.
 
-ATURAN MUTLAK:
-1. KESESUAIAN 1-TO-1: Setiap butir soal WAJIB benar-benar menguji Bab, Lingkup Materi, Tujuan Pembelajaran (TP), dan Level Kognitif (C1–C6 / LOTS-MOTS-HOTS) yang tercantum pada nomor slotnya. Tidak boleh ada soal kembar/duplikat.
-2. FORMAT INDIKATOR SOAL: Tulis dalam bahasa Indonesia baku berpola ABCD ("Disajikan ..., peserta didik dapat ... dengan tepat/benar.") yang spesifik merujuk pada materi dan TP slot tersebut.
-3. BAHASA BUTIR SOAL:
-   ${
-     isEnglishSubject
-       ? '- MATA PELAJARAN BAHASA INGGRIS: Seluruh rumusanSoal, seluruh opsi A–E, kunciSingkat, pasanganMenjodohkan (premise & match), serta kunciEsai WAJIB ditulis 100% dalam BAHASA INGGRIS SMA yang alami, baku, dan gramatikal! Sementara overview, fokusKompetensi, indikator, dan pembahasan boleh dalam bahasa Indonesia yang jelas.'
-       : '- Tulis seluruh butir soal dalam bahasa Indonesia baku dan jelas sesuai jenjang SMA.'
-   }
-4. ${
-      isCalcSubject
-        ? 'MAPEL HITUNGAN: Prioritaskan soal hitungan kontekstual dengan angka realistis dan solusi terverifikasi akurat pada PG, Jawaban Singkat, Menjodohkan, dan Esai.'
-        : 'SESUAI KONTEKS MAPEL: Gunakan stimulus nyata/teks/kasus kontekstual yang relevan dengan Bab, Lingkup Materi, dan TP.'
+ATURAN:
+1. 1-TO-1: Tiap soal wajib sesuai nomor slot, Bab, Lingkup Materi, TP, & Level (C1-C6). Semua soal unik.
+2. INDIKATOR: Pola ABCD ("Disajikan ..., peserta didik dapat ... dengan tepat.").
+3. BAHASA: ${
+      isEnglishSubject
+        ? 'MAPEL BAHASA INGGRIS: Seluruh rumusanSoal, opsi A-E, kunciSingkat, pasanganMenjodohkan, dan kunciEsai WAJIB 100% BAHASA INGGRIS SMA baku!'
+        : 'Bahasa Indonesia baku dan jelas.'
     }
-5. DILARANG MEMAKAI LATEX: Tanpa tanda $, $$, \\frac, \\sqrt, \\sum, \\(, \\[. Gunakan hanya teks biasa dan simbol Unicode (x², x₁, √x, ½, ¾, ± × ÷ ≠ ≈ ≤ ≥ π θ α β γ Δ Σ ∫ ° ⇌ H₂O H₂SO₄ Fe³⁺).
-6. KELENGKAPAN PER JENIS SOAL:
-   - PG: isi array "opsi" tepat 5 string berawalan "A. ", "B. ", "C. ", "D. ", "E. " (atau 4 jika diminta 4 opsi), dan "kunciPg" berisi 1 huruf ("A"-"E").
-   - JAWABAN_SINGKAT: isi "kunciSingkat" singkat dan pasti.
-   - MENJODOHKAN: isi "pasanganMenjodohkan" tepat 4 objek { "premise": "...", "match": "..." }.
-   - ESAY: isi "kunciEsai" berupa rubrik langkah bernomor dengan total skor sama persis dengan "bobot" soal.
-   - Semua jenis soal wajib memiliki "pembahasan" yang runtut (rumus di baris sendiri + keterangan variabel + langkah bernomor + "Hasil akhir: ..." untuk soal hitungan).`;
+4. KONTEN: ${
+      isCalcSubject
+        ? 'Utamakan hitungan kontekstual terverifikasi akurat.'
+        : 'Gunakan stimulus/kasus relevan.'
+    }
+5. TANPA LATEX (tanpa $, $$, \\frac, \\sqrt, \\(). Pakai Unicode: x², x₁, √x, ½, ¾, ± × ÷ ≠ ≈ ≤ ≥ π θ α β γ Δ Σ ∫ ° ⇌ H₂O H₂SO₄ Fe³⁺.
+6. PENANDA VISUAL:
+   - Set "butuhGambar": true hanya jika soal/indikator meminta gambar, tabel, grafik, diagram, skema, kurva, peta, atau rangkaian; selain itu false.
+   - Jika butuhGambar=true: isi "jenisGambar" ("svg" untuk grafik/tabel/geometri/skema/rangkaian, atau "ai" untuk ilustrasi biologi/peta/eksperimen) dan "deskripsiGambar" (1 kalimat jelas untuk dirender).
+7. LENGKAP & PADAT:
+   - PG: 5 opsi ["A. ...","B. ...","C. ...","D. ...","E. ..."] (atau 4 jika diminta 4) & "kunciPg" 1 huruf.
+   - JAWABAN_SINGKAT: "kunciSingkat" pasti & singkat.
+   - MENJODOHKAN: 4 pasang { "premise", "match" }.
+   - ESAY: "kunciEsai" rubrik bernomor dengan total skor = bobot.
+   - "pembahasan": 2-3 baris padat (rumus Unicode + langkah singkat + "Hasil akhir: ...").`;
 
     const userPrompt = [
-      `Mata Pelajaran: ${mataPelajaran} | Kelas/Fase: ${kelas} / ${fase} | Kurikulum: ${kurikulum}`,
-      ``,
-      `DAFTAR BAB, LINGKUP MATERI & TUJUAN PEMBELAJARAN (TP):`,
-      babSummaryText || '(Gunakan daftar slot soal di bawah)',
-      ``,
-      `SLOT SOAL YANG HARUS DIHASILKAN (${questionSlots.length} butir):`,
-      slotLines,
+      `Mapel: ${mataPelajaran} | ${kelas} / ${fase}`,
+      `BAB, MATERI & TP:\n${babSummaryText || '(Lihat slot)'}`,
+      `HASILKAN ${questionSlots.length} BUTIR SOAL:\n${slotLines}`,
       includeOverview
-        ? `\nSertakan juga "overview" analisis pembelajaran (2–3 kalimat) dan "perBabNotes" untuk setiap Bab di atas.`
-        : `\n"overview" dan "perBabNotes" boleh ringkas karena ini batch lanjutan.`,
-    ].join('\n');
+        ? `Sertakan "overview" (1-2 kalimat) dan "perBabNotes".`
+        : `Batch lanjutan: isi "overview":"" dan "perBabNotes":[], fokus pada array "items".`,
+    ].join('\n\n');
 
-    const response = await generateTextWithFallback(ai, (model) => ({
-      model,
-      contents: userPrompt,
-      config: {
-        systemInstruction,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            overview: { type: Type.STRING },
-            perBabNotes: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  babId: { type: Type.STRING },
-                  namaBab: { type: Type.STRING },
-                  lingkupMateri: { type: Type.STRING },
-                  fokusKompetensi: { type: Type.STRING },
-                  cakupanKognitif: { type: Type.STRING },
-                  jumlahSoal: { type: Type.INTEGER },
-                },
-                required: ['babId', 'namaBab', 'lingkupMateri', 'fokusKompetensi', 'cakupanKognitif', 'jumlahSoal'],
-              },
-            },
-            items: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  nomor: { type: Type.INTEGER },
-                  indikator: { type: Type.STRING },
-                  rumusanSoal: { type: Type.STRING },
-                  opsi: {
-                    type: Type.ARRAY,
-                    items: { type: Type.STRING },
+    const response = await generateTextWithFallback(
+      ai,
+      (model) => ({
+        model,
+        contents: userPrompt,
+        config: {
+          systemInstruction,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              overview: { type: Type.STRING },
+              perBabNotes: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    babId: { type: Type.STRING },
+                    namaBab: { type: Type.STRING },
+                    lingkupMateri: { type: Type.STRING },
+                    fokusKompetensi: { type: Type.STRING },
+                    cakupanKognitif: { type: Type.STRING },
+                    jumlahSoal: { type: Type.INTEGER },
                   },
-                  kunciPg: { type: Type.STRING },
-                  kunciSingkat: { type: Type.STRING },
-                  pasanganMenjodohkan: {
-                    type: Type.ARRAY,
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        premise: { type: Type.STRING },
-                        match: { type: Type.STRING },
-                      },
-                      required: ['premise', 'match'],
+                  required: ['babId', 'namaBab', 'lingkupMateri', 'fokusKompetensi', 'cakupanKognitif', 'jumlahSoal'],
+                },
+              },
+              items: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    nomor: { type: Type.INTEGER },
+                    indikator: { type: Type.STRING },
+                    rumusanSoal: { type: Type.STRING },
+                    opsi: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
                     },
+                    pembahasan: {
+                      type: Type.STRING,
+                      description: 'Tulis langkah penyelesaian singkat dan "Hasil akhir: ..." terlebih dahulu sebelum menentukan kunciPg/kunciSingkat/kunciEsai.',
+                    },
+                    kunciPg: {
+                      type: Type.STRING,
+                      description: 'Satu huruf A-E yang 100% sesuai Hasil akhir pembahasan & opsi.',
+                    },
+                    kunciSingkat: { type: Type.STRING },
+                    pasanganMenjodohkan: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          premise: { type: Type.STRING },
+                          match: { type: Type.STRING },
+                        },
+                        required: ['premise', 'match'],
+                      },
+                    },
+                    kunciEsai: { type: Type.STRING },
+                    butuhGambar: { type: Type.BOOLEAN },
+                    jenisGambar: { type: Type.STRING },
+                    deskripsiGambar: { type: Type.STRING },
                   },
-                  kunciEsai: { type: Type.STRING },
-                  pembahasan: { type: Type.STRING },
+                  required: ['nomor', 'indikator', 'rumusanSoal', 'pembahasan'],
                 },
-                required: ['nomor', 'indikator', 'rumusanSoal', 'pembahasan'],
               },
             },
+            required: ['overview', 'perBabNotes', 'items'],
           },
-          required: ['overview', 'perBabNotes', 'items'],
         },
-      },
-    }));
+      }),
+      26000
+    );
 
     const parsed = safeParseGeminiJson<{
       overview?: string;
@@ -843,6 +1041,9 @@ ATURAN MUTLAK:
         pasanganMenjodohkan?: { premise?: string; match?: string }[];
         kunciEsai?: string;
         pembahasan?: string;
+        butuhGambar?: boolean;
+        jenisGambar?: string;
+        deskripsiGambar?: string;
       }[];
     }>((response.text ?? '').trim(), 'analisis Bab, Materi & TP');
     const normalizedItems = (Array.isArray(parsed.items) ? parsed.items : []).map(
@@ -856,24 +1057,40 @@ ATURAN MUTLAK:
         pasanganMenjodohkan?: { premise?: string; match?: string }[];
         kunciEsai?: string;
         pembahasan?: string;
-      }) => ({
-        nomor: Number(item.nomor) || 0,
-        indikator: stripLatexToUnicode(String(item.indikator || '').trim()),
-        rumusanSoal: stripLatexToUnicode(String(item.rumusanSoal || '').trim()),
-        opsi: Array.isArray(item.opsi)
-          ? item.opsi.map((o) => stripLatexToUnicode(String(o || '').trim()))
-          : [],
-        kunciPg: String(item.kunciPg || 'A').trim().toUpperCase().slice(0, 1) || 'A',
-        kunciSingkat: stripLatexToUnicode(String(item.kunciSingkat || '').trim()),
-        pasanganMenjodohkan: Array.isArray(item.pasanganMenjodohkan)
-          ? item.pasanganMenjodohkan.map((p) => ({
-              premise: stripLatexToUnicode(String(p?.premise || '').trim()),
-              match: stripLatexToUnicode(String(p?.match || '').trim()),
-            }))
-          : [],
-        kunciEsai: stripLatexToUnicode(String(item.kunciEsai || '').trim()),
-        pembahasan: stripLatexToUnicode(String(item.pembahasan || '').trim()),
-      })
+        butuhGambar?: boolean;
+        jenisGambar?: string;
+        deskripsiGambar?: string;
+      }) => {
+        const butuhGambar = Boolean(item.butuhGambar);
+        const jenisGambar = butuhGambar
+          ? item.jenisGambar === 'svg'
+            ? 'svg'
+            : 'ai'
+          : undefined;
+        return {
+          nomor: Number(item.nomor) || 0,
+          indikator: stripLatexToUnicode(String(item.indikator || '').trim()),
+          rumusanSoal: stripLatexToUnicode(String(item.rumusanSoal || '').trim()),
+          opsi: Array.isArray(item.opsi)
+            ? item.opsi.map((o) => stripLatexToUnicode(String(o || '').trim()))
+            : [],
+          kunciPg: String(item.kunciPg || 'A').trim().toUpperCase().slice(0, 1) || 'A',
+          kunciSingkat: stripLatexToUnicode(String(item.kunciSingkat || '').trim()),
+          pasanganMenjodohkan: Array.isArray(item.pasanganMenjodohkan)
+            ? item.pasanganMenjodohkan
+                .map((p) => ({
+                  premise: stripLatexToUnicode(String(p?.premise || '').trim()),
+                  match: stripLatexToUnicode(String(p?.match || '').trim()),
+                }))
+                .filter((p) => p.premise.length > 0 || p.match.length > 0)
+            : [],
+          kunciEsai: stripLatexToUnicode(String(item.kunciEsai || '').trim()),
+          pembahasan: stripLatexToUnicode(String(item.pembahasan || '').trim()),
+          butuhGambar,
+          jenisGambar,
+          deskripsiGambar: stripLatexToUnicode(String(item.deskripsiGambar || '').trim()),
+        };
+      }
     );
 
     res.json({
@@ -940,7 +1157,16 @@ app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
       return;
     }
     const info = extractApiErrorInfo(err);
-    res.status(anyErr?.statusCode || anyErr?.status || info.status || 500).json({
+    const rawCode = Number(anyErr?.statusCode || anyErr?.status || info.status || 500);
+    const safeStatus =
+      rawCode === 403
+        ? 401
+        : rawCode === 502 || rawCode === 503 || rawCode === 504
+        ? 500
+        : rawCode >= 400 && rawCode < 600
+        ? rawCode
+        : 500;
+    res.status(safeStatus).json({
       error: info.message || 'Terjadi kesalahan internal pada server API.',
     });
     return;

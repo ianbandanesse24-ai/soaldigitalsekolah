@@ -210,7 +210,14 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
   };
 
   const handleExportWord = () => {
-    downloadKisiKisiWord(metadata, questions, columns);
+    setExportError(null);
+    try {
+      downloadKisiKisiWord(metadata, questions, columns);
+    } catch (err) {
+      setExportError(
+        err instanceof Error ? err.message : 'Gagal membuat berkas Word Kisi-Kisi.'
+      );
+    }
   };
 
   const renderEditableCell = (q: QuestionItem, col: ReferenceColumnDef) => {
