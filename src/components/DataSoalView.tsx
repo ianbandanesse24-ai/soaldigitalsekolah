@@ -38,6 +38,7 @@ import {
   SmaSubjectGroup,
 } from '../data/cpReferences';
 import {
+  assignTingkatanSoal,
   computeTingkatanCounts,
   DAFTAR_FASE,
   DAFTAR_KELAS,
@@ -47,6 +48,7 @@ import {
   KURIKULUM_TETAP,
   LABEL_JENIS_SOAL,
   LABEL_TINGKATAN_SOAL,
+  redistributeBobotTotal100,
   SHORT_LABEL_JENIS_SOAL,
   syncQuestionsWithBabAndTypes,
   tierFromCognitiveLevel,
@@ -1452,30 +1454,6 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
             </p>
           </div>
         </div>
-
-        <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-3 text-xs text-slate-700 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="font-semibold text-slate-900">
-              Hasil Analisis CP SMA:
-            </span>
-            <span className="font-medium text-blue-800">
-              {metadata.mataPelajaran} ({metadata.kelas} · {metadata.fase})
-            </span>
-            <span className="text-slate-300" aria-hidden="true">
-              ·
-            </span>
-            <span className="font-medium text-slate-800">
-              {cpAnalysis.smaGroup}
-            </span>
-            <span className="text-slate-300" aria-hidden="true">
-              ·
-            </span>
-            <span className="font-semibold text-slate-900">
-              {cpAnalysis.regulationFull}
-            </span>
-          </div>
-          <p className="text-slate-600 leading-relaxed">{cpAnalysis.summary}</p>
-        </div>
       </section>
 
       {/* Pengaturan Data Soal: A, B, C, D, E, F */}
@@ -1494,9 +1472,6 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   DISTRIBUSI BAB
                 </span>
               </div>
-              <p className="mt-0.5 text-xs text-slate-600">
-                Pilih mata pelajaran umum atau pilihan SMA serta kelas/fase (E atau F) untuk memetakan Bab dan Lingkup Materi secara otomatis, lalu atur bentuk soal, tingkatan LOTS/MOTS/HOTS, dan bobot total 100.
-              </p>
             </div>
           </div>
         </div>
@@ -1676,9 +1651,6 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               <h3 className="text-sm font-semibold text-slate-900">
                 D. Pilihan Jumlah Soal Sesuai Jumlah Bab / Lingkup Materi
               </h3>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Tentukan jumlah bab/lingkup materi, tulis nama materinya (mendukung simbol & rumus berhitung), lalu atur jumlah soal masing-masing bab.
-              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -2181,20 +2153,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
             ))}
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-            <div className="text-xs text-slate-600">
-              <span>
-                Bobot skor per butir dihitung otomatis dalam bilangan bulat satuan (tanpa desimal) sesuai tingkat kesulitan sehingga total seluruh soal tepat{' '}
-                <strong className="font-mono text-slate-900">100</strong>
-              </span>
-              <span className="mx-1.5 text-slate-300" aria-hidden="true">
-                ·
-              </span>
-              <span className="font-mono font-semibold text-emerald-700 tabular-nums">
-                Total Bobot Aktif: {totalBobotAktif} / 100
-              </span>
-            </div>
-
+          <div className="mt-4 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-4">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -2458,18 +2417,23 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
         </div>
 
         <div className="rounded-2xl border-t-4 border-t-violet-600 border-x border-b border-slate-200/90 bg-gradient-to-b from-violet-50/20 via-white to-white p-6 shadow-sm lg:col-span-5">
-          <div className="border-b border-slate-200/80 pb-3">
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-slate-900">
-                Sebaran Keterangan Tingkatan Soal
-              </h3>
-              <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-100 text-violet-800">
-                KOGNITIF
-              </span>
+          <div className="border-b border-slate-200/80 pb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-bold text-slate-900">
+                  Sebaran Keterangan Tingkatan Soal
+                </h3>
+                <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-100 text-violet-800">
+                  KOGNITIF
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Atur persentase LOTS, MOTS, dan HOTS sesuai kebutuhan asesmen Anda.
+              </p>
             </div>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Keterangan LOTS, MOTS, dan HOTS tersemat pada setiap nomor soal di Kisi-Kisi, Kartu Soal, dan Kumpulan Soal.
-            </p>
+            <div className="font-mono text-xs font-bold px-2.5 py-1 rounded-full bg-violet-50 text-violet-800 border border-violet-200">
+              Total: {((tingkatanPersentase.LOTS || 0) + (tingkatanPersentase.MOTS || 0) + (tingkatanPersentase.HOTS || 0))}%
+            </div>
           </div>
 
           <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
@@ -2477,7 +2441,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               <thead>
                 <tr className="border-b border-slate-200 bg-gradient-to-r from-violet-50/80 to-slate-50 text-slate-800">
                   <th className="px-3.5 py-2.5 text-left font-bold">Tingkatan</th>
-                  <th className="px-3.5 py-2.5 text-right font-bold">Target</th>
+                  <th className="px-3.5 py-2.5 text-right font-bold">Persentase (%)</th>
                   <th className="px-3.5 py-2.5 text-left font-bold">Nomor Soal (Bobot)</th>
                 </tr>
               </thead>
@@ -2510,7 +2474,34 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                         </div>
                       </td>
                       <td className="px-3.5 py-2.5 text-right font-mono font-semibold text-slate-700 tabular-nums">
-                        {tingkatanPersentase[tier]}% ({matched.length})
+                        <div className="inline-flex items-center gap-1 justify-end">
+                          <input
+                            type="number"
+                            min="0"
+                            max="100"
+                            value={tingkatanPersentase[tier]}
+                            onChange={(e) => {
+                              const val = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                              const nextPersentase = {
+                                ...tingkatanPersentase,
+                                [tier]: val,
+                              };
+                              const nextMeta = {
+                                ...metadata,
+                                tingkatanPersentase: nextPersentase,
+                              };
+                              const updatedQuestions = redistributeBobotTotal100(
+                                assignTingkatanSoal(questions, nextPersentase)
+                              );
+                              onSyncAll(nextMeta, updatedQuestions);
+                            }}
+                            className="w-16 rounded-md border border-slate-300 px-2 py-1 text-right font-mono text-xs font-bold text-slate-900 focus:border-violet-600 focus:outline-none"
+                          />
+                          <span>%</span>
+                        </div>
+                        <div className="mt-1 text-[10px] font-normal text-slate-500">
+                          {matched.length} butir
+                        </div>
                       </td>
                       <td className="px-3.5 py-2.5 font-mono text-slate-700 tabular-nums">
                         {matched.length > 0 ? (

@@ -237,16 +237,12 @@ function loadStateForUser(username: string): ExamProjectState {
 }
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<UserSession | null>(() => {
-    try {
-      const savedUser = sessionStorage.getItem('naskahuji_current_user');
-      if (savedUser) {
-        return JSON.parse(savedUser) as UserSession;
-      }
-    } catch {
-      // ignore
-    }
-    return null;
+  const [currentUser, setCurrentUser] = useState<UserSession>(() => {
+    return {
+      username: 'admin',
+      role: 'admin',
+      nama: 'Aspian La Ode Madimu, S.Pd .Gr',
+    };
   });
 
   const [project, setProject] = useState<ExamProjectState>(() => {
@@ -281,12 +277,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
-    setCurrentUser(null);
-    try {
-      sessionStorage.removeItem('naskahuji_current_user');
-    } catch {
-      // ignore
-    }
+    // Session is persistent without login screen
   };
 
   useEffect(() => {

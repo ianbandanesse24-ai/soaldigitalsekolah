@@ -1,13 +1,24 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: 'Outfit', 'DejaVu Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Sora', 'Outfit', 'DejaVu Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'DejaVu Sans Mono', 'DejaVu Sans', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 @layer base {
   html {
-    font-family: 'Plus Jakarta Sans', 'DejaVu Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-family: var(--font-sans);
     scroll-behavior: smooth;
   }
 
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+
   code, pre, .font-mono {
-    font-family: 'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
   }
 
   button:not(:disabled),
@@ -27,6 +38,11 @@
     color: #0f172a !important;
     font-family: 'Times New Roman', Times, serif !important;
     font-size: 11pt !important;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: 'Times New Roman', Times, serif !important;
+    letter-spacing: normal !important;
   }
 
   table th, table td {
