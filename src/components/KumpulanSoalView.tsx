@@ -108,6 +108,7 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingWord, setIsExportingWord] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [failedQuestionId, setFailedQuestionId] = useState<string | null>(null);
   const [generatingQuestionIds, setGeneratingQuestionIds] = useState<
     Record<string, boolean>
   >({});
@@ -186,13 +187,31 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
     setExportError(null);
   };
 
+  const handleSingleLocalFallback = (q: QuestionItem) => {
+    setExportError(null);
+    setFailedQuestionId(null);
+    const tp =
+      q.tujuanPembelajaran || generateDefaultTujuanPembelajaran(q, metadata);
+    const localDraft = generateSmartDraftContentForQuestion(
+      { ...q, isAutoDraft: true },
+      metadata,
+      tp,
+      true,
+      true,
+      Math.max(0, (q.nomor || 1) - 1)
+    );
+    updateSingleQuestion(q.id, { ...localDraft, isAutoDraft: false });
+  };
+
   const handleGenerateAiQuestion = async (q: QuestionItem) => {
     setExportError(null);
+    setFailedQuestionId(null);
     setGeneratingQuestionIds((prev) => ({ ...prev, [q.id]: true }));
     try {
       const { patch } = await generateAiQuestionWithVisual(q, metadata);
       updateSingleQuestion(q.id, patch);
     } catch (err) {
+      setFailedQuestionId(q.id);
       setExportError(
         err instanceof Error
           ? err.message
@@ -847,32 +866,69 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
           </div>
         </div>
 
-        {exportError && (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-medium text-red-800"
-          >
-            <span>{exportError}</span>
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                disabled={isBulkGenerating || visibleQuestions.length === 0}
-                onClick={handleBulkLocalFallback}
-                className="rounded-md border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-50"
-              >
-                Susun Otomatis Lokal
-              </button>
-              <button
-                type="button"
-                disabled={isBulkGenerating || visibleQuestions.length === 0}
-                onClick={() => void handleBulkFastGenerate(false)}
-                className="rounded-md bg-red-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-800"
-              >
-                Coba Ulang AI
-              </button>
+        {exportError && (() => {
+          const failedQ = failedQuestionId
+            ? questions.find((item) => item.id === failedQuestionId)
+            : undefined;
+          return (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-medium text-red-800"
+            >
+              <span>{exportError}</span>
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                {failedQ ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleSingleLocalFallback(failedQ)}
+                      className="rounded-md border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-50"
+                    >
+                      Susun Soal No. {failedQ.nomor} Lokal
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(generatingQuestionIds[failedQ.id])}
+                      onClick={() => void handleGenerateAiQuestion(failedQ)}
+                      className="rounded-md bg-red-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-800"
+                    >
+                      Coba Ulang Soal No. {failedQ.nomor}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={isBulkGenerating || visibleQuestions.length === 0}
+                      onClick={handleBulkLocalFallback}
+                      className="rounded-md border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-50"
+                    >
+                      Susun Otomatis Lokal
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBulkGenerating || visibleQuestions.length === 0}
+                      onClick={() => void handleBulkFastGenerate(false)}
+                      className="rounded-md bg-red-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-800"
+                    >
+                      Coba Ulang AI
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExportError(null);
+                    setFailedQuestionId(null);
+                  }}
+                  className="rounded-md border border-red-200 bg-white px-2 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100"
+                >
+                  Tutup
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
           <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1">

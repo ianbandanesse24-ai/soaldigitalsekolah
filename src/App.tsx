@@ -5,8 +5,6 @@ import {
   Printer,
   Save,
   ShieldCheck,
-  LogOut,
-  User as UserIcon,
 } from 'lucide-react';
 import {
   ActiveModule,
@@ -44,7 +42,6 @@ import { DataSoalView } from './components/DataSoalView';
 import { KisiKisiView } from './components/KisiKisiView';
 import { KartuSoalView } from './components/KartuSoalView';
 import { KumpulanSoalView } from './components/KumpulanSoalView';
-import { LoginModal } from './components/LoginModal';
 
 interface UserSession {
   username: string;
@@ -73,21 +70,31 @@ function normalizeQuestions(
   questions: QuestionItem[],
   persentase = DEFAULT_TINGKATAN_PERSENTASE
 ): QuestionItem[] {
-  const hasAnyTier = questions.some((q) => Boolean(q.tingkatanSoal));
-  const withTiers = (hasAnyTier
-    ? questions.map((q) => ({
-        ...q,
-        tingkatanSoal: q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif),
-      }))
-    : assignTingkatanSoal(questions, persentase)
-  ).map((q) =>
-    q.type === 'PG'
-      ? {
-          ...q,
-          useOptionE: true,
-        }
-      : q
-  );
+  const safeList = (Array.isArray(questions) ? questions : []).map((q, idx) => ({
+    ...q,
+    id: q?.id || `q_${idx + 1}`,
+    nomor: Number(q?.nomor) || idx + 1,
+    type: q?.type || 'PG',
+    opsiPg: {
+      A: q?.opsiPg?.A ?? '',
+      B: q?.opsiPg?.B ?? '',
+      C: q?.opsiPg?.C ?? '',
+      D: q?.opsiPg?.D ?? '',
+      E: q?.opsiPg?.E ?? '',
+    },
+    pasanganMenjodohkan: Array.isArray(q?.pasanganMenjodohkan)
+      ? q.pasanganMenjodohkan
+      : [],
+    bobot: Number(q?.bobot) || 1,
+    levelKognitif: q?.levelKognitif || 'C2',
+    tingkatanSoal: q?.tingkatanSoal || tierFromCognitiveLevel(q?.levelKognitif || 'C2'),
+    useOptionE: q?.type === 'PG' ? true : Boolean(q?.useOptionE),
+  }));
+
+  const hasAnyTier = safeList.some((q) => Boolean(q.tingkatanSoal));
+  const withTiers = hasAnyTier
+    ? safeList
+    : assignTingkatanSoal(safeList, persentase);
 
   return ensureTotalBobot100(withTiers);
 }
@@ -237,12 +244,10 @@ function loadStateForUser(username: string): ExamProjectState {
 }
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<UserSession>(() => {
-    return {
-      username: 'admin',
-      role: 'admin',
-      nama: 'Aspian La Ode Madimu, S.Pd .Gr',
-    };
+  const [currentUser] = useState<UserSession>({
+    username: 'admin',
+    role: 'admin',
+    nama: 'Aspian La Ode Madimu, S.Pd .Gr',
   });
 
   const [project, setProject] = useState<ExamProjectState>(() => {
@@ -250,12 +255,14 @@ export default function App() {
       const savedUser = sessionStorage.getItem('naskahuji_current_user');
       if (savedUser) {
         const u = JSON.parse(savedUser) as UserSession;
-        return loadStateForUser(u.username);
+        if (u?.username) {
+          return loadStateForUser(u.username);
+        }
       }
     } catch {
       // ignore
     }
-    return INITIAL_PROJECT_STATE;
+    return loadStateForUser('admin');
   });
 
   const [activeModule, setActiveModule] = useState<ActiveModule>('data_soal');
@@ -264,51 +271,54 @@ export default function App() {
   const [smartFillNotice, setSmartFillNotice] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
 
-  const handleLoginSuccess = (user: UserSession) => {
-    setCurrentUser(user);
-    try {
-      sessionStorage.setItem('naskahuji_current_user', JSON.stringify(user));
-    } catch {
-      // ignore
-    }
-    const userState = loadStateForUser(user.username);
-    setProject(userState);
-    setActiveModule('data_soal');
-  };
-
-  const handleLogout = () => {
-    // Session is persistent without login screen
-  };
-
   useEffect(() => {
     if (!currentUser) return;
+    const storageKey = getStorageKey(currentUser.username);
+    const compactState: ExamProjectState = {
+      ...project,
+      kisiKisiAcuan: project.kisiKisiAcuan
+        ? {
+            ...project.kisiKisiAcuan,
+            dataUrl:
+              project.kisiKisiAcuan.dataUrl &&
+              project.kisiKisiAcuan.dataUrl.length > 500_000
+                ? undefined
+                : project.kisiKisiAcuan.dataUrl,
+          }
+        : null,
+      kartuSoalAcuan: project.kartuSoalAcuan
+        ? {
+            ...project.kartuSoalAcuan,
+            dataUrl:
+              project.kartuSoalAcuan.dataUrl &&
+              project.kartuSoalAcuan.dataUrl.length > 500_000
+                ? undefined
+                : project.kartuSoalAcuan.dataUrl,
+          }
+        : null,
+    };
     try {
-      const compactState: ExamProjectState = {
-        ...project,
-        kisiKisiAcuan: project.kisiKisiAcuan
-          ? {
-              ...project.kisiKisiAcuan,
-              dataUrl:
-                project.kisiKisiAcuan.dataUrl &&
-                project.kisiKisiAcuan.dataUrl.length > 500_000
-                  ? undefined
-                  : project.kisiKisiAcuan.dataUrl,
-            }
-          : null,
-        kartuSoalAcuan: project.kartuSoalAcuan
-          ? {
-              ...project.kartuSoalAcuan,
-              dataUrl:
-                project.kartuSoalAcuan.dataUrl &&
-                project.kartuSoalAcuan.dataUrl.length > 500_000
-                  ? undefined
-                  : project.kartuSoalAcuan.dataUrl,
-            }
-          : null,
-      };
-      localStorage.setItem(getStorageKey(currentUser.username), JSON.stringify(compactState));
+      localStorage.setItem(storageKey, JSON.stringify(compactState));
     } catch {
-      // ignore quota limits
+      try {
+        const ultraCompactState: ExamProjectState = {
+          ...compactState,
+          kisiKisiAcuan: compactState.kisiKisiAcuan
+            ? { ...compactState.kisiKisiAcuan, dataUrl: undefined }
+            : null,
+          kartuSoalAcuan: compactState.kartuSoalAcuan
+            ? { ...compactState.kartuSoalAcuan, dataUrl: undefined }
+            : null,
+          questions: compactState.questions.map((q) =>
+            q.gambarUrl && q.gambarUrl.length > 150_000 && !q.kodeSvg
+              ? { ...q, gambarUrl: undefined }
+              : q
+          ),
+        };
+        localStorage.setItem(storageKey, JSON.stringify(ultraCompactState));
+      } catch {
+        // ignore if storage completely disabled
+      }
     }
   }, [project, currentUser]);
 
@@ -465,27 +475,69 @@ export default function App() {
             'Berkas yang dipilih bukan file JSON yang valid (berisi dokumen HTML/teks lain). Pilih berkas berakhiran .json.'
           );
         }
-        const imported = JSON.parse(text) as ExamProjectState;
+        const imported = JSON.parse(text) as Partial<ExamProjectState>;
         if (!imported.metadata || !Array.isArray(imported.questions)) {
           throw new Error('Format file JSON tidak valid.');
         }
-        const normalized = normalizeQuestions(imported.questions, imported.metadata.tingkatanPersentase);
+        const safeMeta: ExamMetadata = {
+          ...INITIAL_PROJECT_STATE.metadata,
+          ...imported.metadata,
+          kurikulum: KURIKULUM_TETAP,
+          tingkatanPersentase: {
+            ...DEFAULT_TINGKATAN_PERSENTASE,
+            ...(imported.metadata.tingkatanPersentase || {}),
+          },
+          selectedQuestionTypes: {
+            ...INITIAL_PROJECT_STATE.metadata.selectedQuestionTypes,
+            ...(imported.metadata.selectedQuestionTypes || {}),
+          },
+          komposisi: {
+            ...INITIAL_PROJECT_STATE.metadata.komposisi,
+            ...(imported.metadata.komposisi || {}),
+          },
+          babMateriList:
+            Array.isArray(imported.metadata.babMateriList) &&
+            imported.metadata.babMateriList.length > 0
+              ? imported.metadata.babMateriList
+              : INITIAL_PROJECT_STATE.metadata.babMateriList,
+        };
+        const kisiCols =
+          Array.isArray(imported.kisiKisiColumns) && imported.kisiKisiColumns.length > 0
+            ? imported.kisiKisiColumns
+            : INITIAL_PROJECT_STATE.kisiKisiColumns;
+        const kartuCols =
+          Array.isArray(imported.kartuSoalFields) && imported.kartuSoalFields.length > 0
+            ? imported.kartuSoalFields
+            : INITIAL_PROJECT_STATE.kartuSoalFields;
+        const normalized = normalizeQuestions(
+          imported.questions,
+          safeMeta.tingkatanPersentase
+        );
         const populated = autoPopulateQuestionsForColumns(
           normalized,
-          imported.metadata,
-          [...(imported.kisiKisiColumns || INITIAL_PROJECT_STATE.kisiKisiColumns), ...(imported.kartuSoalFields || INITIAL_PROJECT_STATE.kartuSoalFields)]
+          safeMeta,
+          [...kisiCols, ...kartuCols]
         );
         setProject({
+          ...INITIAL_PROJECT_STATE,
           ...imported,
+          metadata: safeMeta,
+          kisiKisiColumns: kisiCols,
+          kartuSoalFields: kartuCols,
           questions: populated,
           lastSavedAt: new Date().toISOString(),
         });
         setImportError(null);
         setSaveFeedback(true);
         setTimeout(() => setSaveFeedback(false), 2000);
-      } catch (err: any) {
-        setImportError(err?.message || 'Gagal mengimpor file JSON.');
+      } catch (err: unknown) {
+        setImportError(
+          err instanceof Error ? err.message : 'Gagal mengimpor file JSON.'
+        );
       }
+    };
+    reader.onerror = () => {
+      setImportError('Gagal membaca file JSON yang dipilih.');
     };
     reader.readAsText(file);
   };
@@ -502,11 +554,6 @@ export default function App() {
     setSaveFeedback(true);
     setTimeout(() => setSaveFeedback(false), 2000);
   };
-
-  // If user is not logged in, render LoginModal
-  if (!currentUser) {
-    return <LoginModal onLoginSuccess={handleLoginSuccess} />;
-  }
 
   return (
     <div className="flex min-h-screen bg-gradient-to-br from-slate-100/90 via-sky-50/20 to-indigo-50/25 text-slate-900">
@@ -595,29 +642,17 @@ export default function App() {
               {activeModule === 'data_soal' ? 'Lihat Kumpulan Soal' : 'Cetak Halaman'}
             </button>
 
-            {/* User Session Badge & Admin Master / Logout */}
+            {/* Admin Master Badge */}
             <div className="flex items-center gap-2.5 rounded-xl border border-amber-200/90 bg-gradient-to-r from-amber-50/80 via-white to-blue-50/60 px-3 py-1.5 text-left shrink-0 shadow-xs">
-              {currentUser.role === 'admin' ? (
-                <ShieldCheck className="h-4 w-4 text-amber-600 shrink-0" />
-              ) : (
-                <UserIcon className="h-4 w-4 text-indigo-600 shrink-0" />
-              )}
+              <ShieldCheck className="h-4 w-4 text-amber-600 shrink-0" />
               <div className="leading-tight">
                 <span className="block text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                  {currentUser.role === 'admin' ? 'Admin Master' : 'Pengguna / Guru'}
+                  Admin Master
                 </span>
                 <span className="block text-xs font-bold text-slate-900 whitespace-nowrap">
-                  {currentUser.role === 'admin' ? 'Aspian La Ode Madimu, S.Pd .Gr' : currentUser.username}
+                  {currentUser.nama}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={handleLogout}
-                title="Keluar / Ganti Akun"
-                className="ml-1 p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-              </button>
             </div>
           </div>
         </header>

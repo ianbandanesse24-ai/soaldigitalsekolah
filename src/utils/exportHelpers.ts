@@ -58,14 +58,14 @@ export function resolveQuestionFieldValue(
     case 'rumusanSoal':
       return question.rumusanSoal || '-';
     case 'kunci':
-      if (question.type === 'PG') return question.kunciPg;
-      if (question.type === 'JAWABAN_SINGKAT') return question.kunciSingkat;
+      if (question.type === 'PG') return question.kunciPg || 'A';
+      if (question.type === 'JAWABAN_SINGKAT') return question.kunciSingkat || '';
       if (question.type === 'MENJODOHKAN') {
-        return question.pasanganMenjodohkan
+        return (question.pasanganMenjodohkan || [])
           .map((p) => `${p.premise} -> ${p.match}`)
           .join('; ');
       }
-      return question.kunciEsai;
+      return question.kunciEsai || '';
     case 'pembahasan':
       return question.pembahasan || generateDefaultPembahasan(question, metadata);
     case 'catatanTelaah':
@@ -1736,7 +1736,7 @@ export function downloadWordDocument(
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 export function downloadExamJson(project: ExamProjectState): void {
@@ -1750,11 +1750,11 @@ export function downloadExamJson(project: ExamProjectState): void {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 export function escapeHtml(str: string): string {
-  return str
+  return String(str ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

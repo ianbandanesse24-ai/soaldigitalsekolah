@@ -5,10 +5,152 @@ import {
   QuestionItem,
 } from '../types/exam';
 import {
+  buildLocalAnalysisSummary,
+  generateDefaultTujuanPembelajaran,
+  generateSmartDraftContentForQuestion,
+} from './autoFillAcuan';
+import {
   sanitizeSvgMarkup,
   svgStringToDataUrl,
 } from './imageHelpers';
 import { convertAsciiMathToUnicode } from './mathSymbols';
+
+class ApiHttpError extends Error {
+  status: number;
+  isHtml: boolean;
+
+  constructor(message: string, status: number, isHtml = false) {
+    super(message);
+    this.name = 'ApiHttpError';
+    this.status = status;
+    this.isHtml = isHtml;
+  }
+}
+
+function isBackendUnavailableError(err: unknown): boolean {
+  if (
+    err instanceof ApiHttpError &&
+    (err.status === 405 || err.status === 404 || err.status === 501 || err.isHtml)
+  ) {
+    return true;
+  }
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return /HTTP 405|HTTP 404|Method Not Allowed|mengembalikan halaman HTML|Endpoint API tidak ditemukan|POST.*405/i.test(
+    msg
+  );
+}
+
+function escapeXmlText(value: string): string {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function buildLocalSvgDiagram(
+  question: QuestionItem,
+  metadata: ExamMetadata
+): { kodeSvg: string; deskripsi: string } {
+  const combined = `${question.indikator || ''} ${question.rumusanSoal || ''} ${question.materi || ''}`.toLowerCase();
+  const titleText = escapeXmlText(
+    (question.namaBab || question.materi || metadata.mataPelajaran || 'Stimulus Visual').slice(0, 46)
+  );
+  const noLabel = `Soal No. ${question.nomor}`;
+
+  let inner = '';
+  let deskripsi = `Diagram visual ${question.materi || metadata.mataPelajaran} untuk soal nomor ${question.nomor}.`;
+
+  if (/tabel|data|frekuensi|nilai|statistik/i.test(combined)) {
+    deskripsi = `Tabel data ringkas materi ${question.materi || metadata.mataPelajaran} untuk soal nomor ${question.nomor}.`;
+    inner = `
+      <rect x="44" y="64" width="432" height="212" rx="8" fill="#f8fafc" stroke="#334155" stroke-width="2"/>
+      <rect x="44" y="64" width="432" height="42" rx="8" fill="#1e3a8a"/>
+      <line x1="168" y1="64" x2="168" y2="276" stroke="#cbd5e1" stroke-width="1.5"/>
+      <line x1="322" y1="64" x2="322" y2="276" stroke="#cbd5e1" stroke-width="1.5"/>
+      <line x1="44" y1="148" x2="476" y2="148" stroke="#cbd5e1" stroke-width="1.5"/>
+      <line x1="44" y1="191" x2="476" y2="191" stroke="#cbd5e1" stroke-width="1.5"/>
+      <line x1="44" y1="234" x2="476" y2="234" stroke="#cbd5e1" stroke-width="1.5"/>
+      <text x="106" y="90" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#ffffff">Kategori</text>
+      <text x="245" y="90" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#ffffff">Parameter / Nilai</text>
+      <text x="399" y="90" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#ffffff">Keterangan</text>
+      <text x="106" y="132" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#0f172a">Data A</text>
+      <text x="245" y="132" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1d4ed8">12</text>
+      <text x="399" y="132" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#475569">Kondisi Awal</text>
+      <text x="106" y="175" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#0f172a">Data B</text>
+      <text x="245" y="175" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1d4ed8">18</text>
+      <text x="399" y="175" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#475569">Peningkatan</text>
+      <text x="106" y="218" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#0f172a">Data C</text>
+      <text x="245" y="218" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1d4ed8">24</text>
+      <text x="399" y="218" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#475569">Puncak</text>
+      <text x="106" y="260" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#0f172a">Data D</text>
+      <text x="245" y="260" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1d4ed8">16</text>
+      <text x="399" y="260" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#475569">Stabil</text>
+    `;
+  } else if (/grafik|kurva|fungsi|koordinat|eksponen|logaritma|persamaan|garis/i.test(combined)) {
+    deskripsi = `Grafik koordinat Kartesius materi ${question.materi || metadata.mataPelajaran} untuk soal nomor ${question.nomor}.`;
+    inner = `
+      <line x1="70" y1="260" x2="465" y2="260" stroke="#0f172a" stroke-width="2"/>
+      <line x1="90" y1="58" x2="90" y2="280" stroke="#0f172a" stroke-width="2"/>
+      <line x1="90" y1="210" x2="455" y2="210" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4 4"/>
+      <line x1="90" y1="160" x2="455" y2="160" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4 4"/>
+      <line x1="90" y1="110" x2="455" y2="110" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4 4"/>
+      <path d="M 90 250 Q 220 225, 300 160 T 430 72" fill="none" stroke="#2563eb" stroke-width="3.5"/>
+      <circle cx="180" cy="215" r="5" fill="#dc2626"/>
+      <circle cx="300" cy="160" r="5" fill="#dc2626"/>
+      <circle cx="400" cy="95" r="5" fill="#dc2626"/>
+      <text x="468" y="264" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">x</text>
+      <text x="86" y="48" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">y</text>
+      <text x="180" y="236" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#334155">(x₁, y₁)</text>
+      <text x="300" y="148" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#334155">(x₂, y₂)</text>
+      <text x="400" y="84" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#334155">(x₃, y₃)</text>
+    `;
+  } else if (/segitiga|lingkaran|sudut|trigonometri|bangun|geometri|vektor|gaya|rangkaian/i.test(combined)) {
+    deskripsi = `Skema geometri/vektor materi ${question.materi || metadata.mataPelajaran} untuk soal nomor ${question.nomor}.`;
+    inner = `
+      <polygon points="120,255 390,255 120,95" fill="#eff6ff" stroke="#1d4ed8" stroke-width="2.5"/>
+      <rect x="120" y="235" width="20" height="20" fill="none" stroke="#1d4ed8" stroke-width="2"/>
+      <circle cx="120" cy="95" r="4" fill="#0f172a"/>
+      <circle cx="120" cy="255" r="4" fill="#0f172a"/>
+      <circle cx="390" cy="255" r="4" fill="#0f172a"/>
+      <text x="104" y="92" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="bold" fill="#0f172a">A</text>
+      <text x="102" y="268" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="bold" fill="#0f172a">B</text>
+      <text x="398" y="268" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="bold" fill="#0f172a">C</text>
+      <text x="255" y="276" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#334155">alas = 12 satuan</text>
+      <text x="82" y="180" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#334155">t = 9</text>
+      <text x="275" y="162" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1d4ed8">θ</text>
+    `;
+  } else {
+    inner = `
+      <rect x="44" y="124" width="122" height="76" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+      <rect x="199" y="124" width="122" height="76" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+      <rect x="354" y="124" width="122" height="76" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+      <line x1="166" y1="162" x2="195" y2="162" stroke="#334155" stroke-width="2.5"/>
+      <polygon points="199,162 190,157 190,167" fill="#334155"/>
+      <line x1="321" y1="162" x2="350" y2="162" stroke="#334155" stroke-width="2.5"/>
+      <polygon points="354,162 345,157 345,167" fill="#334155"/>
+      <text x="105" y="156" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1e3a8a">1. Stimulus</text>
+      <text x="105" y="176" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#334155">Data / Fakta</text>
+      <text x="260" y="156" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#065f46">2. Proses</text>
+      <text x="260" y="176" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#334155">Analisis Konsep</text>
+      <text x="415" y="156" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#92400e">3. Simpulan</text>
+      <text x="415" y="176" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#334155">Hasil Evaluasi</text>
+    `;
+  }
+
+  const rawSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 320" width="520" height="320">
+    <rect x="0" y="0" width="520" height="320" fill="#ffffff"/>
+    <rect x="12" y="12" width="496" height="296" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="28" y="38" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">${escapeXmlText(noLabel)} · ${titleText}</text>
+    ${inner}
+  </svg>`;
+
+  return {
+    kodeSvg: sanitizeSvgMarkup(rawSvg),
+    deskripsi,
+  };
+}
 
 export function buildApiUrl(apiPath: string): string {
   const cleanPath = apiPath.replace(/^\/+/, '');
@@ -35,31 +177,41 @@ export async function parseJsonApiResponse<T>(
     /^<html\b/i.test(trimmed) ||
     (!contentType.includes('application/json') && trimmed.startsWith('<'))
   ) {
-    throw new Error(
-      `Layanan API belum siap atau mengembalikan halaman HTML (HTTP ${res.status}). Silakan muat ulang halaman lalu coba kembali.`
+    throw new ApiHttpError(
+      `Layanan API belum siap atau mengembalikan halaman HTML (HTTP ${res.status}). Silakan muat ulang halaman lalu coba kembali.`,
+      res.status,
+      true
     );
   }
 
   if (!trimmed) {
     if (!res.ok) {
-      throw new Error(`${fallbackError} (HTTP ${res.status})`);
+      if (res.status === 405) {
+        throw new ApiHttpError(
+          `${fallbackError} Server tidak mendukung metode POST pada tautan ini (HTTP 405).`,
+          405
+        );
+      }
+      throw new ApiHttpError(`${fallbackError} (HTTP ${res.status})`, res.status);
     }
-    throw new Error(`${fallbackError} (respons server kosong).`);
+    throw new ApiHttpError(`${fallbackError} (respons server kosong).`, res.status);
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(trimmed);
   } catch {
-    throw new Error(
-      `${fallbackError} Respons server tidak berformat JSON valid (HTTP ${res.status}).`
+    throw new ApiHttpError(
+      `${fallbackError} Respons server tidak berformat JSON valid (HTTP ${res.status}).`,
+      res.status
     );
   }
 
   if (!res.ok) {
     const errObj = parsed as { error?: string; message?: string };
-    throw new Error(
-      errObj?.error || errObj?.message || `${fallbackError} (HTTP ${res.status})`
+    throw new ApiHttpError(
+      errObj?.error || errObj?.message || `${fallbackError} (HTTP ${res.status})`,
+      res.status
     );
   }
 
@@ -126,6 +278,8 @@ export async function postJsonApi<T>(
         } else if (primaryUrl !== rootUrl) {
           res = await sendPost(rootUrl);
         }
+      } else if ((res.status === 405 || res.status === 404) && primaryUrl !== rootUrl) {
+        res = await sendPost(rootUrl);
       }
 
       const isQuotaLimitMsg = /Kuota API Gemini tercapai|RESOURCE_EXHAUSTED/i.test(txt);
@@ -242,25 +396,100 @@ export async function generateAiQuestionWithVisual(
   patch: Partial<QuestionItem>;
   aiResponse: GeneratedQuestionAiResponse;
 }> {
-  const data = await postJsonApi<GeneratedQuestionAiResponse & { error?: string }>(
-    '/api/gemini/generate-question',
-    {
-      mataPelajaran: metadata.mataPelajaran,
-      kelas: metadata.kelas,
-      fase: metadata.fase,
-      materi: question.materi,
-      namaBab: question.namaBab,
-      tujuanPembelajaran: question.tujuanPembelajaran,
-      indikator: question.indikator,
-      levelKognitif: question.levelKognitif,
-      tingkatanSoal: question.tingkatanSoal,
-      type: question.type,
-      useOptionE: question.useOptionE,
-      forceImage: Boolean(options?.forceImage),
-      preferredVisualType: options?.preferredVisualType,
-    },
-    'Gagal membuat soal otomatis dengan Gemini.'
-  );
+  let data: GeneratedQuestionAiResponse & { error?: string };
+  try {
+    data = await postJsonApi<GeneratedQuestionAiResponse & { error?: string }>(
+      '/api/gemini/generate-question',
+      {
+        mataPelajaran: metadata.mataPelajaran,
+        kelas: metadata.kelas,
+        fase: metadata.fase,
+        materi: question.materi,
+        namaBab: question.namaBab,
+        tujuanPembelajaran: question.tujuanPembelajaran,
+        indikator: question.indikator,
+        levelKognitif: question.levelKognitif,
+        tingkatanSoal: question.tingkatanSoal,
+        type: question.type,
+        useOptionE: question.useOptionE,
+        forceImage: Boolean(options?.forceImage),
+        preferredVisualType: options?.preferredVisualType,
+      },
+      'Gagal membuat soal otomatis dengan Gemini.'
+    );
+  } catch (err) {
+    if (!isBackendUnavailableError(err)) {
+      throw err;
+    }
+    const tp =
+      question.tujuanPembelajaran ||
+      generateDefaultTujuanPembelajaran(question, metadata);
+    const localDraft = generateSmartDraftContentForQuestion(
+      { ...question, isAutoDraft: true },
+      metadata,
+      tp,
+      true,
+      true,
+      Math.max(0, (question.nomor || 1) - 1)
+    );
+    const wantsVisual =
+      Boolean(options?.forceImage) ||
+      Boolean(question.butuhGambar) ||
+      indicatorRequiresImage(localDraft.indikator, localDraft.rumusanSoal);
+    const svgResult = wantsVisual ? buildLocalSvgDiagram(localDraft, metadata) : null;
+    const localPatch: Partial<QuestionItem> = {
+      kdCp: localDraft.kdCp,
+      tujuanPembelajaran: localDraft.tujuanPembelajaran,
+      indikator: localDraft.indikator,
+      rumusanSoal: localDraft.rumusanSoal,
+      opsiPg: localDraft.opsiPg,
+      useOptionE: localDraft.useOptionE,
+      kunciPg: localDraft.kunciPg,
+      kunciSingkat: localDraft.kunciSingkat,
+      kunciEsai: localDraft.kunciEsai,
+      pasanganMenjodohkan: localDraft.pasanganMenjodohkan,
+      pembahasan: localDraft.pembahasan,
+      isAutoDraft: false,
+      ...(svgResult
+        ? {
+            butuhGambar: true,
+            jenisGambar: 'svg',
+            deskripsiGambar: svgResult.deskripsi,
+            kodeSvg: svgResult.kodeSvg,
+            gambarUrl: svgStringToDataUrl(svgResult.kodeSvg),
+            gambarPosisi: question.gambarPosisi || 'atas',
+            gambarKeterangan: `Diagram/Skema soal nomor ${question.nomor}`,
+          }
+        : {}),
+    };
+    return {
+      patch: localPatch,
+      aiResponse: {
+        soal: localDraft.rumusanSoal,
+        butuh_gambar: Boolean(svgResult),
+        jenis_gambar: 'svg',
+        deskripsi_gambar: svgResult?.deskripsi || '',
+        kode_svg: svgResult?.kodeSvg || '',
+        opsi:
+          localDraft.type === 'PG'
+            ? [
+                `A. ${localDraft.opsiPg.A}`,
+                `B. ${localDraft.opsiPg.B}`,
+                `C. ${localDraft.opsiPg.C}`,
+                `D. ${localDraft.opsiPg.D}`,
+                `E. ${localDraft.opsiPg.E}`,
+              ]
+            : [],
+        kunci:
+          localDraft.type === 'PG'
+            ? localDraft.kunciPg
+            : localDraft.type === 'JAWABAN_SINGKAT'
+            ? localDraft.kunciSingkat
+            : localDraft.kunciEsai,
+        pembahasan: localDraft.pembahasan,
+      },
+    };
+  }
 
   const cleanSoal = convertAsciiMathToUnicode(data.soal || '') || question.rumusanSoal;
   const cleanKunci = convertAsciiMathToUnicode(data.kunci || '');
@@ -352,6 +581,30 @@ export async function generateAiQuestionWithVisual(
 }
 
 export async function regenerateQuestionImage(
+  question: QuestionItem,
+  metadata: ExamMetadata
+): Promise<Partial<QuestionItem>> {
+  try {
+    return await regenerateQuestionImageFromServer(question, metadata);
+  } catch (err) {
+    if (!isBackendUnavailableError(err)) {
+      throw err;
+    }
+    const localSvg = buildLocalSvgDiagram(question, metadata);
+    return {
+      butuhGambar: true,
+      jenisGambar: 'svg',
+      deskripsiGambar: localSvg.deskripsi,
+      kodeSvg: localSvg.kodeSvg,
+      gambarUrl: svgStringToDataUrl(localSvg.kodeSvg),
+      gambarPosisi: question.gambarPosisi || 'atas',
+      gambarKeterangan:
+        question.gambarKeterangan || `Diagram/Skema soal nomor ${question.nomor}`,
+    };
+  }
+}
+
+async function regenerateQuestionImageFromServer(
   question: QuestionItem,
   metadata: ExamMetadata
 ): Promise<Partial<QuestionItem>> {
@@ -671,11 +924,77 @@ export async function analyzeAndGenerateExamPackage(
     }
   });
 
-  await runWithConcurrency(chunkTasks, CHUNK_CONCURRENCY);
+  try {
+    await runWithConcurrency(chunkTasks, CHUNK_CONCURRENCY);
+  } catch (err) {
+    if (!isBackendUnavailableError(err)) {
+      throw err;
+    }
+    const localQuestions = syncedQuestions.map((q, idx) => {
+      const tp =
+        q.tujuanPembelajaran || generateDefaultTujuanPembelajaran(q, metadata);
+      const draft = generateSmartDraftContentForQuestion(
+        { ...q, isAutoDraft: true },
+        metadata,
+        tp,
+        true,
+        true,
+        idx
+      );
+      if (indicatorRequiresImage(draft.indikator, draft.rumusanSoal) || draft.butuhGambar) {
+        const localSvg = buildLocalSvgDiagram(draft, metadata);
+        return {
+          ...draft,
+          isAutoDraft: false,
+          butuhGambar: true,
+          jenisGambar: 'svg' as const,
+          deskripsiGambar: localSvg.deskripsi,
+          kodeSvg: localSvg.kodeSvg,
+          gambarUrl: svgStringToDataUrl(localSvg.kodeSvg),
+          gambarPosisi: draft.gambarPosisi || ('atas' as const),
+          gambarKeterangan: `Diagram/Skema soal nomor ${draft.nomor}`,
+        };
+      }
+      return { ...draft, isAutoDraft: false };
+    });
+    if (onProgress) {
+      onProgress(total, total);
+    }
+    return {
+      questions: localQuestions,
+      analysisSummary: buildLocalAnalysisSummary(metadata, localQuestions),
+    };
+  }
 
-  let updatedQuestions = syncedQuestions.map((q) => {
+  let updatedQuestions = syncedQuestions.map((q, idx) => {
     const generated = itemMap.get(q.nomor);
-    if (!generated) return q;
+    if (!generated || !String(generated.rumusanSoal || '').trim()) {
+      const tp =
+        q.tujuanPembelajaran || generateDefaultTujuanPembelajaran(q, metadata);
+      const draft = generateSmartDraftContentForQuestion(
+        { ...q, isAutoDraft: true },
+        metadata,
+        tp,
+        true,
+        true,
+        idx
+      );
+      if (indicatorRequiresImage(draft.indikator, draft.rumusanSoal) || draft.butuhGambar) {
+        const localSvg = buildLocalSvgDiagram(draft, metadata);
+        return {
+          ...draft,
+          isAutoDraft: false,
+          butuhGambar: true,
+          jenisGambar: 'svg' as const,
+          deskripsiGambar: localSvg.deskripsi,
+          kodeSvg: localSvg.kodeSvg,
+          gambarUrl: svgStringToDataUrl(localSvg.kodeSvg),
+          gambarPosisi: draft.gambarPosisi || ('atas' as const),
+          gambarKeterangan: `Diagram/Skema soal nomor ${draft.nomor}`,
+        };
+      }
+      return { ...draft, isAutoDraft: false };
+    }
 
     const cleanIndikator =
       convertAsciiMathToUnicode(generated.indikator || '').trim() || q.indikator;
