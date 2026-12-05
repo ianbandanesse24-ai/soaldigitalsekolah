@@ -44,18 +44,21 @@ export interface QuestionManualFields {
   kdCp?: boolean;
   tujuanPembelajaran?: boolean;
   indikator?: boolean;
+  rumusanSoal?: boolean;
   pembahasan?: boolean;
   sumberBuku?: boolean;
   customKeys?: string[];
 }
 
 export interface GeneratedQuestionAiResponse {
+  indikator?: string;
   soal: string;
   butuh_gambar: boolean;
   jenis_gambar: 'ai' | 'svg';
   deskripsi_gambar: string;
   kode_svg: string;
   opsi: string[];
+  pasangan?: { premise: string; match: string }[];
   kunci: string;
   pembahasan?: string;
 }

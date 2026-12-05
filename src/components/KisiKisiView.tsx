@@ -29,12 +29,19 @@ import {
   tierFromCognitiveLevel,
 } from '../data/defaultExamData';
 import {
+  doesIndikatorMismatchType,
   generateAutoCustomFieldValue,
   generateDefaultPembahasan,
   generateDefaultTujuanPembelajaran,
   generateSmartDraftContentForQuestion,
   normalizeCustomFieldKey,
+  syncIndikatorDenganBentukSoal,
+  syncQuestionForTypeChange,
 } from '../utils/autoFillAcuan';
+import {
+  applyVisualAdaptationToQuestion,
+  indicatorRequiresImage,
+} from '../utils/visualHelpers';
 import {
   downloadKisiKisiExcel,
   downloadKisiKisiPdf,
@@ -143,17 +150,27 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
       }
 
       if (patch.type !== undefined) {
-        return generateSmartDraftContentForQuestion(
-          {
-            ...merged,
-            useOptionE: merged.type === 'PG' ? true : merged.useOptionE,
-          },
-          metadata,
-          merged.tujuanPembelajaran ||
-            generateDefaultTujuanPembelajaran(merged, metadata),
-          true,
-          false
-        );
+        return syncQuestionForTypeChange(merged, patch.type, metadata);
+      }
+
+      const contentChanged =
+        patch.indikator !== undefined ||
+        patch.rumusanSoal !== undefined ||
+        patch.opsiPg !== undefined ||
+        patch.kunciSingkat !== undefined ||
+        patch.pasanganMenjodohkan !== undefined;
+      if (contentChanged) {
+        const needsVisual =
+          Boolean(merged.butuhGambar) ||
+          indicatorRequiresImage(merged.indikator, merged.rumusanSoal);
+        if (needsVisual && merged.jenisGambar !== 'manual') {
+          return applyVisualAdaptationToQuestion(
+            { ...merged, butuhGambar: true },
+            metadata,
+            true,
+            merged.jenisGambar === 'svg' || patch.indikator !== undefined
+          );
+        }
       }
       return merged;
     });
@@ -169,19 +186,31 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
   const regenerateFromIndikator = (id: string) => {
     const updated = questions.map((q) => {
       if (q.id !== id) return q;
+      const tp =
+        q.tujuanPembelajaran || generateDefaultTujuanPembelajaran(q, metadata);
+      const syncedInd =
+        q.indikator?.trim() && doesIndikatorMismatchType(q.indikator, q.type)
+          ? syncIndikatorDenganBentukSoal(q.indikator, q, metadata, tp)
+          : q.indikator;
+      const keepsVisual =
+        Boolean(q.butuhGambar) || indicatorRequiresImage(syncedInd, q.rumusanSoal);
       const prepared: QuestionItem = {
         ...q,
+        indikator: syncedInd,
+        butuhGambar: keepsVisual,
+        ...(q.jenisGambar !== 'manual'
+          ? { jenisGambar: undefined, kodeSvg: '', gambarUrl: '', deskripsiGambar: '' }
+          : {}),
         isAutoDraft: true,
         manualFields: {
           ...(q.manualFields || {}),
-          indikator: Boolean(q.indikator?.trim()),
+          indikator: Boolean(syncedInd?.trim()),
         },
       };
       return generateSmartDraftContentForQuestion(
         prepared,
         metadata,
-        prepared.tujuanPembelajaran ||
-          generateDefaultTujuanPembelajaran(prepared, metadata),
+        tp,
         true,
         true,
         Math.max(0, prepared.nomor - 1)
@@ -260,7 +289,9 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             className="w-full min-w-[140px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0"
           />
         );
-      case 'indikator':
+      case 'indikator': {
+        const needsVisualCue = indicatorRequiresImage(q.indikator, q.rumusanSoal);
+        const hasVisualReady = Boolean(q.gambarUrl || q.kodeSvg);
         return (
           <div className="space-y-1">
             <textarea
@@ -274,17 +305,31 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
               }
               className="w-full min-w-[200px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
             />
-            <button
-              type="button"
-              onClick={() => regenerateFromIndikator(q.id)}
-              title="Buat atau perbarui butir soal mengikuti petunjuk indikator ini"
-              className="no-print inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50/70 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 transition-colors"
-            >
-              <Sparkles className="h-2.5 w-2.5" />
-              Sesuaikan Soal
-            </button>
+            <div className="no-print flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => regenerateFromIndikator(q.id)}
+                title="Buat atau perbarui butir soal dan gambar agar mengikuti petunjuk indikator ini"
+                className="inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50/70 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 transition-colors"
+              >
+                <Sparkles className="h-2.5 w-2.5" />
+                Sesuaikan Soal
+              </button>
+              {needsVisualCue && (
+                <span
+                  className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                    hasVisualReady
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : 'bg-amber-50 text-amber-800 border border-amber-200'
+                  }`}
+                >
+                  {hasVisualReady ? '✓ Gambar sinkron' : 'Butuh gambar'}
+                </span>
+              )}
+            </div>
           </div>
         );
+      }
       case 'levelKognitif':
         return (
           <select

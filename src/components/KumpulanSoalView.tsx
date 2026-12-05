@@ -169,8 +169,16 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
       if (!targetIds.has(q.id)) return q;
       const tp =
         q.tujuanPembelajaran || generateDefaultTujuanPembelajaran(q, metadata);
+      const prepared: QuestionItem = {
+        ...q,
+        butuhGambar: Boolean(q.butuhGambar || indicatorRequiresImage(q.indikator)),
+        ...(q.jenisGambar !== 'manual'
+          ? { jenisGambar: undefined, kodeSvg: '', gambarUrl: '', deskripsiGambar: '' }
+          : {}),
+        isAutoDraft: true,
+      };
       return generateSmartDraftContentForQuestion(
-        { ...q, isAutoDraft: true },
+        prepared,
         metadata,
         tp,
         true,
@@ -192,8 +200,16 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
     setFailedQuestionId(null);
     const tp =
       q.tujuanPembelajaran || generateDefaultTujuanPembelajaran(q, metadata);
+    const prepared: QuestionItem = {
+      ...q,
+      butuhGambar: Boolean(q.butuhGambar || indicatorRequiresImage(q.indikator)),
+      ...(q.jenisGambar !== 'manual'
+        ? { jenisGambar: undefined, kodeSvg: '', gambarUrl: '', deskripsiGambar: '' }
+        : {}),
+      isAutoDraft: true,
+    };
     const localDraft = generateSmartDraftContentForQuestion(
-      { ...q, isAutoDraft: true },
+      prepared,
       metadata,
       tp,
       true,
@@ -657,6 +673,19 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
                     {isAiBusy
                       ? 'Membuat soal & gambar AI...'
                       : 'Buat Soal & Gambar AI'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isImgBusy || isAiBusy}
+                    onClick={() => handleRegenerateImage(q)}
+                    className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                  >
+                    {isImgBusy ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-3 w-3" />
+                    )}
+                    {isImgBusy ? 'Membuat gambar...' : 'Buat Gambar Otomatis'}
                   </button>
                   <button
                     type="button"

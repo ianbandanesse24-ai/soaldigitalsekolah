@@ -25,6 +25,12 @@ import {
   isEnglishSubject,
 } from './englishBlueprints';
 import { convertAsciiMathToUnicode } from './mathSymbols';
+import {
+  applyVisualAdaptationToQuestion,
+  detectVisualKind,
+  getVisualKindLabelId,
+  indicatorRequiresImage,
+} from './visualHelpers';
 
 const SHORT_TYPE_LABELS: Record<QuestionType, string> = {
   PG: 'Pilihan Ganda',
@@ -413,7 +419,14 @@ function deriveIndicatorConditionAndBehaviorFromRumusan(
   isCalc: boolean
 ): { condition?: string; behavior?: string } {
   const r = rumusanHint.toLowerCase();
-  const optSuffix = type === 'PG' ? ' melalui pilihan A–E' : '';
+  const optSuffix =
+    type === 'PG'
+      ? ' melalui pilihan A–E'
+      : type === 'JAWABAN_SINGKAT'
+      ? ' dan menuliskannya secara singkat dan tepat'
+      : type === 'MENJODOHKAN'
+      ? ' dengan memasangkan pernyataan kolom kiri dan padanannya di kolom kanan secara tepat'
+      : ' secara sistematis dan lengkap';
 
   if (r.includes('anuitas') || r.includes('angsuran') || r.includes('sisa pinjaman')) {
     const condition = 'Disajikan data pinjaman yang dilunasi dengan sistem anuitas';
@@ -577,10 +590,48 @@ function deriveIndicatorConditionAndBehaviorFromRumusan(
   if (r.includes('match each') && r.includes('column a')) {
     return {
       condition: 'Disajikan daftar genre teks, ungkapan komunikatif, atau struktur bahasa Inggris pada dua kolom',
-      behavior: `memasangkan konsep/ekspresi berbahasa Inggris pada kolom kiri dengan fungsi atau contohnya di kolom kanan secara tepat`,
+      behavior:
+        type === 'MENJODOHKAN'
+          ? 'memasangkan konsep/ekspresi berbahasa Inggris pada kolom kiri dengan fungsi atau contohnya di kolom kanan secara tepat'
+          : `menentukan pasangan konsep/ekspresi berbahasa Inggris dengan fungsi atau contohnya${optSuffix}`,
     };
   }
   return {};
+}
+
+function hasVisualKeyword(text?: string): boolean {
+  return /\b(gambar|diagram|grafik|tabel|peta|skema|rangkaian|ilustrasi|kurva|bagan)\b/i.test(
+    text || ''
+  );
+}
+
+export function doesIndikatorMismatchType(
+  indikator: string,
+  type: QuestionType
+): boolean {
+  const raw = (indikator || '').trim();
+  if (!raw || isPlaceholderIndikator(raw)) return true;
+
+  const hasPgCue = /(?:melalui|pada)\s+pilihan\s+(?:a\s*[–-]\s*[de]|ganda)/i.test(raw);
+  const hasMatchCue = /\b(memasangkan|menjodohkan|kolom\s+kiri|kolom\s+kanan)\b/i.test(raw);
+  const hasShortCue = /\b(secara\s+singkat\s+dan\s+tepat|secara\s+ringkas\s+dan\s+tepat|jawaban\s+singkat|menuliskan\s+istilah\s+kunci)\b/i.test(
+    raw
+  );
+  const hasEssayCue = /\b(menguraikan|secara\s+sistematis\s+dan\s+lengkap|pedoman\s+penskoran|rubrik)\b/i.test(
+    raw
+  );
+
+  if (type === 'PG') {
+    return hasMatchCue || hasShortCue || /\bmenguraikan\s+langkah.*secara\s+sistematis\b/i.test(raw);
+  }
+  if (type === 'JAWABAN_SINGKAT') {
+    return hasPgCue || hasMatchCue || /\bmenguraikan\s+langkah.*secara\s+sistematis\b/i.test(raw);
+  }
+  if (type === 'MENJODOHKAN') {
+    return hasPgCue || hasShortCue || hasEssayCue || !hasMatchCue;
+  }
+  // ESAY
+  return hasPgCue || hasMatchCue || hasShortCue || !/\b(menguraikan|menjelaskan|menganalisis|mengevaluasi|membuktikan|menyimpulkan|membandingkan|merumuskan|mendeskripsikan|sistematis|runtut|lengkap)\b/i.test(raw);
 }
 
 export function generateSmartIndikatorAbcd(
@@ -598,6 +649,7 @@ export function generateSmartIndikatorAbcd(
   const babLabel = getFullBabLabel(q, matchedBab);
   const tier = resolveTier(q);
   const isCalc = isCalculationSubject(metadata.mataPelajaran);
+  const choiceLabel = q.useOptionE !== false ? 'A–E' : 'A–D';
 
   const rumusanDerived = rumusanHint
     ? deriveIndicatorConditionAndBehaviorFromRumusan(rumusanHint, q.type, isCalc)
@@ -608,9 +660,23 @@ export function generateSmartIndikatorAbcd(
       ? tpGuidance.topicFocus
       : subtopic;
 
-  const condition =
+  const needsVisual =
+    Boolean(q.butuhGambar) ||
+    Boolean(q.kodeSvg) ||
+    Boolean(q.gambarUrl) ||
+    indicatorRequiresImage(q.indikator, rumusanHint || q.rumusanSoal);
+  const visualKind = detectVisualKind(
+    q.indikator,
+    rumusanHint || q.rumusanSoal,
+    q.materi
+  );
+  const visualNoun = getVisualKindLabelId(visualKind);
+
+  let condition =
     rumusanDerived.condition ||
-    (tier === 'LOTS'
+    (needsVisual
+      ? `Disajikan ${visualNoun} mengenai ${effectiveFocus} (${babLabel})`
+      : tier === 'LOTS'
       ? isCalc
         ? `Disajikan data atau persamaan dasar mengenai ${effectiveFocus} pada ${babLabel}`
         : `Disajikan pemaparan konsep dasar mengenai ${effectiveFocus} pada ${babLabel}`
@@ -622,6 +688,10 @@ export function generateSmartIndikatorAbcd(
       ? `Disajikan permasalahan perhitungan kontekstual mengenai ${effectiveFocus} (${babLabel})`
       : `Disajikan stimulus permasalahan kompleks/kontekstual mengenai ${effectiveFocus} (${babLabel})`);
 
+  if (needsVisual && !hasVisualKeyword(condition)) {
+    condition = condition.replace(/^Disajikan\s+/i, `Disajikan ${visualNoun} tentang `);
+  }
+
   const customTpTaskPhrase =
     tpGuidance && (tpGuidance.isCustomManual || matchedBab?.tpMode === 'manual')
       ? `${tpGuidance.actionVerb} ${tpGuidance.topicFocus}`
@@ -631,36 +701,182 @@ export function generateSmartIndikatorAbcd(
     rumusanDerived.behavior ||
     (q.type === 'PG'
       ? customTpTaskPhrase
-        ? `${customTpTaskPhrase} melalui pilihan A–E`
+        ? `${customTpTaskPhrase} melalui pilihan ${choiceLabel}`
         : tier === 'LOTS'
         ? isCalc
-          ? 'menghitung atau menentukan nilai hasil operasi yang tepat melalui pilihan A–E'
-          : 'mengidentifikasi pengertian, ciri, atau prinsip yang paling tepat melalui pilihan A–E'
+          ? `menghitung atau menentukan nilai hasil operasi yang tepat melalui pilihan ${choiceLabel}`
+          : `mengidentifikasi pengertian, ciri, atau prinsip yang paling tepat melalui pilihan ${choiceLabel}`
         : tier === 'MOTS'
         ? isCalc
-          ? 'menentukan hasil penyelesaian secara cermat dan akurat pada pilihan A–E'
-          : 'menerapkan konsep yang tepat untuk memecahkan permasalahan tersebut'
+          ? `menentukan hasil penyelesaian secara cermat dan akurat melalui pilihan ${choiceLabel}`
+          : `menerapkan konsep yang tepat untuk memecahkan permasalahan tersebut melalui pilihan ${choiceLabel}`
         : isCalc
-        ? 'menganalisis permasalahan terapan dan menghitung solusi paling tepat melalui pilihan A–E'
-        : 'menganalisis keterkaitan antarvariabel serta menyimpulkan solusi paling rasional'
+        ? `menganalisis permasalahan terapan dan menghitung solusi paling tepat melalui pilihan ${choiceLabel}`
+        : `menganalisis keterkaitan antarvariabel serta menyimpulkan solusi paling rasional melalui pilihan ${choiceLabel}`
       : q.type === 'JAWABAN_SINGKAT'
       ? customTpTaskPhrase
         ? `${customTpTaskPhrase} secara singkat dan tepat`
         : isCalc
         ? 'menghitung dan menuliskan nilai/besaran hasil akhirnya secara singkat dan tepat'
-        : 'menuliskan istilah kunci atau konsep inti secara ringkas dan tepat'
+        : 'menuliskan istilah kunci atau konsep inti secara singkat dan tepat'
       : q.type === 'MENJODOHKAN'
-      ? isCalc
+      ? needsVisual
+        ? `memasangkan unsur bernomor pada ${visualNoun} di kolom kiri dengan pasangan yang tepat di kolom kanan`
+        : isCalc
         ? 'memasangkan soal perhitungan atau besaran pada kolom kiri dengan hasil nilai padanannya di kolom kanan secara tepat'
         : 'memasangkan konsep/pernyataan pada kolom kiri dengan deskripsi/rumus padanannya di kolom kanan secara tepat'
       : customTpTaskPhrase
-      ? `menguraikan langkah analisis untuk ${customTpTaskPhrase} secara sistematis`
+      ? `menguraikan langkah analisis untuk ${customTpTaskPhrase} secara sistematis dan lengkap`
       : isCalc
-      ? 'menguraikan langkah perhitungan sistematis serta menentukan hasil penyelesaian akhir dengan tepat'
-      : 'menguraikan langkah analisis, penalaran logis, serta kesimpulan penyelesaian secara sistematis');
+      ? 'menguraikan langkah perhitungan sistematis serta menentukan hasil penyelesaian akhir secara lengkap'
+      : 'menguraikan langkah analisis, penalaran logis, serta kesimpulan penyelesaian secara sistematis dan lengkap');
 
   const tpSuffix = tpText ? '' : ` (${metadata.mataPelajaran} ${metadata.kelas})`;
   return `${condition}, peserta didik dapat ${behavior}${tpSuffix} dengan benar.`;
+}
+
+export function syncIndikatorDenganBentukSoal(
+  rawIndikator: string,
+  q: QuestionItem,
+  metadata: ExamMetadata,
+  tpText?: string
+): string {
+  const trimmed = (rawIndikator || '').replace(/\s+/g, ' ').trim();
+  if (!trimmed || isPlaceholderIndikator(trimmed)) {
+    return generateSmartIndikatorAbcd(q, metadata, tpText);
+  }
+
+  const guidance = extractIndicatorGuidance(trimmed);
+  if (!guidance) {
+    return generateSmartIndikatorAbcd(q, metadata, tpText);
+  }
+
+  const needsVisual =
+    Boolean(q.butuhGambar) ||
+    Boolean(q.kodeSvg) ||
+    Boolean(q.gambarUrl) ||
+    indicatorRequiresImage(trimmed, q.rumusanSoal);
+  const visualNoun = getVisualKindLabelId(
+    detectVisualKind(trimmed, q.rumusanSoal, q.materi)
+  );
+  const choiceLabel = q.useOptionE !== false ? 'A–E' : 'A–D';
+
+  let stimulusBody = guidance.stimulusBody || `materi ${q.materi || q.namaBab || metadata.mataPelajaran}`;
+  if (needsVisual && !hasVisualKeyword(stimulusBody)) {
+    stimulusBody = `${visualNoun} mengenai ${stimulusBody}`;
+  }
+
+  const strippedTask = guidance.task
+    .replace(/\s*(melalui|pada)\s+pilihan\s+(?:a\s*[–-]\s*[de]|ganda)/gi, '')
+    .replace(/\s*(dan\s+menuliskannya\s+)?secara\s+(?:singkat|ringkas|sistematis|runtut|lengkap)(\s+dan\s+(?:tepat|benar|lengkap))?/gi, '')
+    .replace(/\s*(dengan\s+)?memasangkan\s+pernyataan\s+kolom\s+kiri\s+(dan|dengan)\s+padanannya\s+di\s+kolom\s+kanan(\s+secara\s+tepat)?/gi, '')
+    .replace(/\s*pada\s+kolom\s+kiri\s+dengan\s+[^,.;]+kolom\s+kanan/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const coreFocus = stripOuterQuotesAndPunct(guidance.topicFocus || strippedTask || q.materi || 'konsep utama');
+
+  let behavior = '';
+  if (q.type === 'PG') {
+    const cleanVerbTask = /^(memasangkan|menjodohkan)\b/i.test(strippedTask)
+      ? `menentukan pasangan yang tepat terkait ${coreFocus}`
+      : /^(menguraikan)\b/i.test(strippedTask)
+      ? `menentukan simpulan analisis mengenai ${coreFocus}`
+      : strippedTask || `menentukan konsep yang tepat mengenai ${coreFocus}`;
+    behavior = `${cleanVerbTask} melalui pilihan ${choiceLabel}`;
+  } else if (q.type === 'JAWABAN_SINGKAT') {
+    const cleanVerbTask = /^(memasangkan|menjodohkan|menguraikan)\b/i.test(strippedTask)
+      ? `menentukan nilai atau istilah kunci terkait ${coreFocus}`
+      : strippedTask || `menuliskan hasil atau istilah kunci terkait ${coreFocus}`;
+    behavior = `${cleanVerbTask} dan menuliskannya secara singkat dan tepat`;
+  } else if (q.type === 'MENJODOHKAN') {
+    behavior = needsVisual
+      ? `memasangkan unsur bernomor pada ${visualNoun} terkait ${coreFocus} di kolom kiri dengan pasangan yang tepat di kolom kanan`
+      : `memasangkan pernyataan atau konsep terkait ${coreFocus} pada kolom kiri dengan padanan yang tepat di kolom kanan`;
+  } else {
+    const cleanVerbTask = /^(menguraikan|menjelaskan|menganalisis|mengevaluasi|membuktikan|membandingkan)\b/i.test(
+      strippedTask
+    )
+      ? strippedTask
+      : `menguraikan langkah analisis dan penyelesaian mengenai ${coreFocus}`;
+    behavior = `${cleanVerbTask} secara sistematis dan lengkap`;
+  }
+
+  return convertAsciiMathToUnicode(
+    `Disajikan ${stimulusBody}, peserta didik dapat ${behavior} dengan benar.`
+  );
+}
+
+export function syncQuestionForTypeChange(
+  q: QuestionItem,
+  nextType: QuestionType,
+  metadata: ExamMetadata
+): QuestionItem {
+  const tp = q.tujuanPembelajaran || generateDefaultTujuanPembelajaran(q, metadata);
+  const preparedBase: QuestionItem = {
+    ...q,
+    type: nextType,
+    useOptionE: nextType === 'PG' ? true : q.useOptionE,
+  };
+
+  if (q.isAutoDraft || isPlaceholderIndikator(q.indikator) || isPlaceholderRumusan(q.rumusanSoal)) {
+    const regenerated = generateSmartDraftContentForQuestion(
+      { ...preparedBase, isAutoDraft: true },
+      metadata,
+      tp,
+      true,
+      true,
+      Math.max(0, (q.nomor || 1) - 1)
+    );
+    return applyVisualAdaptationToQuestion(regenerated, metadata, Boolean(regenerated.butuhGambar));
+  }
+
+  const shouldSyncIndikator =
+    !q.manualFields?.indikator || doesIndikatorMismatchType(q.indikator, nextType);
+  const nextIndikator = shouldSyncIndikator
+    ? syncIndikatorDenganBentukSoal(q.indikator, preparedBase, metadata, tp)
+    : q.indikator;
+
+  const filled = generateSmartDraftContentForQuestion(
+    {
+      ...preparedBase,
+      indikator: nextIndikator,
+    },
+    metadata,
+    tp,
+    true,
+    false,
+    Math.max(0, (q.nomor || 1) - 1)
+  );
+
+  const syncedStem =
+    !q.manualFields?.rumusanSoal &&
+    ((nextType !== 'MENJODOHKAN' && /^(pasangkanlah|jodohkanlah)\b/i.test(filled.rumusanSoal)) ||
+      (nextType === 'MENJODOHKAN' && !/pasangkan|jodohkan|kolom/i.test(filled.rumusanSoal)))
+      ? generateSmartDraftContentForQuestion(
+          {
+            ...filled,
+            isAutoDraft: true,
+          },
+          metadata,
+          tp,
+          true,
+          true,
+          Math.max(0, (q.nomor || 1) - 1)
+        ).rumusanSoal
+      : filled.rumusanSoal;
+
+  const finalItem: QuestionItem = {
+    ...filled,
+    indikator: nextIndikator,
+    rumusanSoal: syncedStem,
+    isAutoDraft: q.isAutoDraft,
+    pembahasan: !q.manualFields?.pembahasan
+      ? generateDefaultPembahasan({ ...filled, rumusanSoal: syncedStem }, metadata)
+      : filled.pembahasan,
+  };
+
+  return applyVisualAdaptationToQuestion(finalItem, metadata, Boolean(finalItem.butuhGambar));
 }
 
 export function generateDefaultPembahasan(
@@ -1013,6 +1229,493 @@ function buildIndicatorGuidedBlueprint(params: {
   };
 }
 
+function buildVisualMatchedBlueprint(params: {
+  indikator?: string;
+  guidance: ReturnType<typeof extractIndicatorGuidance>;
+  type: QuestionType;
+  cleanBab: string;
+  cleanSub: string;
+  subject: string;
+  tier: QuestionTier;
+  variantIdx: number;
+}): DomainBlueprint | null {
+  const { indikator, guidance, type, cleanBab, cleanSub, subject, tier, variantIdx } = params;
+  const ind = (indikator || '').trim();
+  const combined = `${ind} ${cleanSub} ${cleanBab}`.toLowerCase();
+  const focus = stripOuterQuotesAndPunct(guidance?.topicFocus || cleanSub);
+  const v = Math.abs(variantIdx);
+
+  // 1. Rangkaian Listrik (Seri / Paralel)
+  if (/rangkaian|resistor|hambatan|ohm|Ω|\bseri\b|\bparalel\b/i.test(ind.toLowerCase() || combined)) {
+    if (/rangkaian|resistor|hambatan|ohm|Ω/i.test(combined)) {
+      const isParallel = /paralel/i.test(combined) && !/seri\b/i.test(combined);
+      const ohms = Array.from(ind.matchAll(/(\d+(?:[.,]\d+)?)\s*(?:Ω|ohm)/gi)).map((m) =>
+        Number(m[1].replace(',', '.'))
+      );
+      const voltMatch = ind.match(/(\d+(?:[.,]\d+)?)\s*(?:V|volt)\b/i);
+      const vVal = voltMatch ? Number(voltMatch[1].replace(',', '.')) : 12;
+      const r1 = ohms[0] || (isParallel ? 6 : 4);
+      const r2 = ohms[1] || (isParallel ? 3 : 2);
+      const rTotal = isParallel
+        ? Math.round(((r1 * r2) / (r1 + r2)) * 100) / 100
+        : Math.round((r1 + r2) * 100) / 100;
+      const current = Math.round((vVal / rTotal) * 100) / 100;
+      const kindLabel = isParallel ? 'paralel' : 'seri';
+
+      if (type === 'PG') {
+        return {
+          rumusan: `Perhatikan gambar rangkaian listrik ${kindLabel} dengan sumber tegangan V = ${vVal} V serta dua hambatan R₁ = ${r1} Ω dan R₂ = ${r2} Ω di atas! Besar kuat arus total yang mengalir pada rangkaian tersebut adalah ....`,
+          correctOption: `${current} A`,
+          distractors: [
+            `${Math.round((current * 2) * 100) / 100} A`,
+            `${Math.round((rTotal) * 100) / 100} A`,
+            `${Math.max(0.5, Math.round((current / 2) * 100) / 100)} A`,
+            `${Math.round((vVal + rTotal) * 100) / 100} A`,
+          ],
+          pembahasanHint: [
+            `1. Hambatan pengganti ${kindLabel}: R_total = ${rTotal} Ω.`,
+            `2. Hukum Ohm: I = V / R_total = ${vVal} / ${rTotal} = ${current} A.`,
+            `Hasil akhir: ${current} A.`,
+          ].join('\n'),
+        };
+      }
+      if (type === 'JAWABAN_SINGKAT') {
+        return {
+          rumusan: `Perhatikan gambar rangkaian listrik ${kindLabel} dengan V = ${vVal} V, R₁ = ${r1} Ω, dan R₂ = ${r2} Ω di atas! Tentukan besar kuat arus total (I) dalam satuan ampere (A)!`,
+          kunciSingkat: `${current} A`,
+          pembahasanHint: `R_total = ${rTotal} Ω, sehingga I = ${vVal} / ${rTotal} = ${current} A.`,
+        };
+      }
+      if (type === 'MENJODOHKAN') {
+        return {
+          rumusan: `Perhatikan gambar rangkaian listrik ${kindLabel} berlabel di atas! Pasangkan besaran pada kolom kiri dengan nilai yang tepat pada kolom kanan!`,
+          pairs: [
+            { premise: 'Tegangan sumber (V)', match: `${vVal} V` },
+            { premise: 'Hambatan pengganti (R_total)', match: `${rTotal} Ω` },
+            { premise: 'Kuat arus total (I)', match: `${current} A` },
+            { premise: 'Hambatan R₁', match: `${r1} Ω` },
+          ],
+          pembahasanHint: `R_total = ${rTotal} Ω dan I = V / R_total = ${current} A.`,
+        };
+      }
+      return {
+        rumusan: `Perhatikan gambar rangkaian listrik ${kindLabel} dengan V = ${vVal} V, R₁ = ${r1} Ω, dan R₂ = ${r2} Ω di atas! Hitunglah hambatan pengganti total dan kuat arus listrik yang mengalir secara sistematis!`,
+        kunciEsaiSteps: [
+          `Menghitung hambatan pengganti ${kindLabel}: R_total = ${rTotal} Ω`,
+          `Menentukan kuat arus total dengan Hukum Ohm: I = ${vVal} / ${rTotal} = ${current} A`,
+          `Menyimpulkan hubungan antara susunan hambatan ${kindLabel} dan besar arus listrik`,
+        ],
+        pembahasanHint: `R_total = ${rTotal} Ω; I = ${current} A.`,
+      };
+    }
+  }
+
+  // 2. Lingkaran (Jari-jari / Diameter / Luas / Keliling / Juring)
+  if (/lingkaran|jari-jari|diameter|juring|busur/i.test(ind.toLowerCase())) {
+    const rMatch = ind.match(/(?:jari-jari|radius|\br\b)\s*(?:=|sebesar|adalah|sepanjang)?\s*(\d+)/i);
+    const dMatch = ind.match(/(?:diameter|\bd\b)\s*(?:=|sebesar|adalah|sepanjang)?\s*(\d+)/i);
+    const r = rMatch ? Number(rMatch[1]) : dMatch ? Number(dMatch[1]) / 2 : 14;
+    const isArea = /luas|juring/i.test(ind) || v % 2 === 1;
+    const usesPi227 = r % 7 === 0;
+    const keliling = usesPi227
+      ? Math.round((2 * 22 * r) / 7)
+      : Math.round(2 * 3.14 * r * 100) / 100;
+    const luas = usesPi227
+      ? Math.round((22 * r * r) / 7)
+      : Math.round(3.14 * r * r * 100) / 100;
+    const targetVal = isArea ? `${luas} cm²` : `${keliling} cm`;
+    const askWhat = isArea ? 'luas lingkaran' : 'keliling lingkaran';
+
+    if (type === 'PG') {
+      const baseNum = isArea ? luas : keliling;
+      const unit = isArea ? 'cm²' : 'cm';
+      return {
+        rumusan: `Perhatikan gambar lingkaran berpusat di O dengan jari-jari r = ${r} cm di atas! Berdasarkan gambar tersebut, ${askWhat} adalah ....`,
+        correctOption: `${baseNum} ${unit}`,
+        distractors: [
+          `${Math.round(baseNum * 0.5 * 100) / 100} ${unit}`,
+          `${Math.round((baseNum + r * 2) * 100) / 100} ${unit}`,
+          `${Math.round(baseNum * 2 * 100) / 100} ${unit}`,
+          `${Math.round(Math.max(4, baseNum - r) * 100) / 100} ${unit}`,
+        ],
+        pembahasanHint: [
+          `1. Diketahui jari-jari lingkaran r = ${r} cm.`,
+          isArea
+            ? `2. L = π × r² = ${usesPi227 ? '22/7' : '3,14'} × ${r}² = ${luas} cm².`
+            : `2. K = 2 × π × r = 2 × ${usesPi227 ? '22/7' : '3,14'} × ${r} = ${keliling} cm.`,
+          `Hasil akhir: ${targetVal}.`,
+        ].join('\n'),
+      };
+    }
+    if (type === 'JAWABAN_SINGKAT') {
+      return {
+        rumusan: `Perhatikan gambar lingkaran dengan pusat O dan jari-jari r = ${r} cm di atas! Tuliskan nilai ${askWhat} tersebut secara singkat dan tepat!`,
+        kunciSingkat: targetVal,
+        pembahasanHint: `Dengan r = ${r} cm diperoleh ${askWhat} = ${targetVal}.`,
+      };
+    }
+    if (type === 'MENJODOHKAN') {
+      return {
+        rumusan: `Perhatikan gambar lingkaran berpusat di O dengan r = ${r} cm di atas! Pasangkan unsur pada kolom kiri dengan nilai yang sesuai pada kolom kanan!`,
+        pairs: [
+          { premise: 'Jari-jari (r)', match: `${r} cm` },
+          { premise: 'Diameter (d)', match: `${2 * r} cm` },
+          { premise: 'Keliling lingkaran', match: `${keliling} cm` },
+          { premise: 'Luas lingkaran', match: `${luas} cm²` },
+        ],
+        pembahasanHint: `Untuk r = ${r} cm: d = ${2 * r} cm, K = ${keliling} cm, L = ${luas} cm².`,
+      };
+    }
+    return {
+      rumusan: `Perhatikan gambar lingkaran dengan pusat O dan jari-jari r = ${r} cm di atas! Uraikan langkah perhitungan untuk menentukan keliling dan luas lingkaran tersebut secara sistematis!`,
+      kunciEsaiSteps: [
+        `Menuliskan nilai r = ${r} cm dan d = ${2 * r} cm dari gambar`,
+        `Menghitung keliling K = 2πr = ${keliling} cm dan luas L = πr² = ${luas} cm²`,
+        `Menyimpulkan hasil akhir beserta satuan luas dan panjang secara tepat`,
+      ],
+      pembahasanHint: `Keliling = ${keliling} cm; Luas = ${luas} cm².`,
+    };
+  }
+
+  // 3. Persegi Panjang / Persegi
+  if (/persegi panjang|persegi|kebun|lapangan|balok|kubus/i.test(ind.toLowerCase())) {
+    const pMatch = ind.match(/(?:panjang|\bp\b)\s*(?:=|adalah|sebesar)?\s*(\d+)/i);
+    const lMatch = ind.match(/(?:lebar|\bl\b)\s*(?:=|adalah|sebesar)?\s*(\d+)/i);
+    const p = pMatch ? Number(pMatch[1]) : 16;
+    const l = lMatch ? Number(lMatch[1]) : /persegi(?!\s+panjang)/i.test(ind) ? p : 10;
+    const luas = p * l;
+    const keliling = 2 * (p + l);
+    const isPerim = /keliling/i.test(ind);
+    const targetVal = isPerim ? `${keliling} cm` : `${luas} cm²`;
+
+    if (type === 'PG') {
+      const base = isPerim ? keliling : luas;
+      const unit = isPerim ? 'cm' : 'cm²';
+      return {
+        rumusan: `Perhatikan gambar bangun datar berukuran p = ${p} cm dan l = ${l} cm di atas! Nilai ${isPerim ? 'keliling' : 'luas'} bangun tersebut adalah ....`,
+        correctOption: `${base} ${unit}`,
+        distractors: [
+          `${isPerim ? luas : keliling} ${unit}`,
+          `${base + 12} ${unit}`,
+          `${Math.max(4, base - 10)} ${unit}`,
+          `${base * 2} ${unit}`,
+        ],
+        pembahasanHint: isPerim
+          ? `K = 2 × (${p} + ${l}) = ${keliling} cm.`
+          : `L = ${p} × ${l} = ${luas} cm².`,
+      };
+    }
+    if (type === 'JAWABAN_SINGKAT') {
+      return {
+        rumusan: `Perhatikan gambar bangun berukuran p = ${p} cm dan l = ${l} cm di atas! Tentukan nilai ${isPerim ? 'keliling' : 'luas'} bangun tersebut!`,
+        kunciSingkat: targetVal,
+        pembahasanHint: `Hasil akhir: ${targetVal}.`,
+      };
+    }
+  }
+
+  // 4. Segitiga Siku-siku / Sudut Elevasi / Trigonometri / Pythagoras
+  if (/segitiga|pythagoras|elevasi|tangga|menara|trigonometri|\bsudut\b/i.test(ind.toLowerCase())) {
+    const angleMatch = ind.match(/(\d+)\s*°/);
+    const alas = 12;
+    const tinggi = 9;
+    const miring = 15;
+    if (angleMatch) {
+      const deg = Number(angleMatch[1]);
+      const baseDist = deg === 45 ? 20 : deg === 60 ? 10 : 12;
+      const heightText =
+        deg === 45 ? `${baseDist} m` : deg === 60 ? `${baseDist}√3 m` : `${Math.round(baseDist / 3)}√3 m`;
+      if (type === 'PG') {
+        return {
+          rumusan: `Perhatikan gambar segitiga sudut elevasi θ = ${deg}° dan jarak mendatar BC = ${baseDist} m di atas! Tinggi vertikal AB pada gambar tersebut adalah ....`,
+          correctOption: heightText,
+          distractors: [`${baseDist}√2 m`, `${baseDist * 2} m`, `${Math.max(3, Math.round(baseDist / 2))} m`, `${baseDist * 3} m`],
+          pembahasanHint: `Gunakan tan ${deg}° = AB / BC sehingga AB = ${baseDist} × tan ${deg}° = ${heightText}.`,
+        };
+      }
+      if (type === 'JAWABAN_SINGKAT') {
+        return {
+          rumusan: `Perhatikan gambar segitiga dengan θ = ${deg}° dan BC = ${baseDist} m di atas! Tuliskan tinggi AB secara singkat dan tepat!`,
+          kunciSingkat: heightText,
+          pembahasanHint: `AB = ${baseDist} × tan ${deg}° = ${heightText}.`,
+        };
+      }
+    }
+
+    if (type === 'PG') {
+      return {
+        rumusan: `Perhatikan gambar segitiga siku-siku ABC dengan alas BC = ${alas} cm dan tinggi AB = ${tinggi} cm di atas! Panjang sisi miring AC adalah ....`,
+        correctOption: `${miring} cm`,
+        distractors: ['13 cm', '14 cm', '18 cm', '21 cm'],
+        pembahasanHint: `AC = √(${alas}² + ${tinggi}²) = √(144 + 81) = √225 = ${miring} cm.`,
+      };
+    }
+    if (type === 'JAWABAN_SINGKAT') {
+      return {
+        rumusan: `Perhatikan gambar segitiga siku-siku ABC dengan alas = ${alas} cm dan tinggi t = ${tinggi} cm di atas! Tentukan panjang sisi miring x (AC)!`,
+        kunciSingkat: `${miring} cm`,
+        pembahasanHint: `x = √(12² + 9²) = 15 cm.`,
+      };
+    }
+    if (type === 'MENJODOHKAN') {
+      return {
+        rumusan: `Perhatikan gambar segitiga siku-siku ABC (alas ${alas} cm, tinggi ${tinggi} cm) berlabel nomor di atas! Pasangkan unsur pada kolom kiri dengan nilai yang benar pada kolom kanan!`,
+        pairs: [
+          { premise: 'Tinggi AB', match: `${tinggi} cm` },
+          { premise: 'Alas BC', match: `${alas} cm` },
+          { premise: 'Sisi miring AC', match: `${miring} cm` },
+          { premise: 'Luas ΔABC', match: `${(alas * tinggi) / 2} cm²` },
+        ],
+        pembahasanHint: `AC = 15 cm dan Luas = ½ × 12 × 9 = 54 cm².`,
+      };
+    }
+    return {
+      rumusan: `Perhatikan gambar segitiga siku-siku ABC dengan BC = ${alas} cm dan AB = ${tinggi} cm di atas! Uraikan langkah menentukan panjang sisi miring AC dan luas segitiga tersebut!`,
+      kunciEsaiSteps: [
+        `Menghitung sisi miring AC = √(${alas}² + ${tinggi}²) = ${miring} cm`,
+        `Menghitung luas ΔABC = ½ × ${alas} × ${tinggi} = ${(alas * tinggi) / 2} cm²`,
+        `Menyimpulkan nilai sisi miring dan luas segitiga dengan satuan yang tepat`,
+      ],
+      pembahasanHint: `AC = ${miring} cm dan Luas = ${(alas * tinggi) / 2} cm².`,
+    };
+  }
+
+  // 5. Gaya / Vektor Fisika
+  if (/gaya|vektor|newton|bidang miring/i.test(ind.toLowerCase())) {
+    const f1 = 20;
+    const f2 = 8;
+    const m = 4;
+    const sigmaF = f1 - f2;
+    const accel = sigmaF / m;
+    if (type === 'PG') {
+      return {
+        rumusan: `Perhatikan diagram gaya pada gambar di atas! Benda bermassa m = ${m} kg ditarik gaya ke kanan F₁ = ${f1} N dan ditahan gaya ke kiri F₂ = ${f2} N. Besar percepatan benda adalah ....`,
+        correctOption: `${accel} m/s²`,
+        distractors: ['2 m/s²', '5 m/s²', '7 m/s²', '12 m/s²'],
+        pembahasanHint: `ΣF = ${f1} − ${f2} = ${sigmaF} N, sehingga a = ΣF / m = ${sigmaF} / ${m} = ${accel} m/s².`,
+      };
+    }
+    if (type === 'JAWABAN_SINGKAT') {
+      return {
+        rumusan: `Perhatikan gambar diagram gaya pada benda bermassa ${m} kg (F₁ = ${f1} N ke kanan, F₂ = ${f2} N ke kiri)! Tuliskan besar percepatan benda (dalam m/s²)!`,
+        kunciSingkat: `${accel} m/s²`,
+        pembahasanHint: `a = (${f1} − ${f2}) / ${m} = ${accel} m/s².`,
+      };
+    }
+  }
+
+  // 6. Tabel Data / Statistik
+  if (/tabel|daftar nilai|frekuensi|tabulasi/i.test(ind.toLowerCase())) {
+    if (/nilai|ulangan|rata|mean|median|modus|statistika/i.test(combined)) {
+      const f = [4, 8, 10, 6];
+      const x = [60, 70, 80, 90];
+      const totalF = f.reduce((a, b) => a + b, 0);
+      const sumFx = f.reduce((s, fi, i) => s + fi * x[i], 0);
+      const mean = Math.round((sumFx / totalF) * 100) / 100;
+      if (type === 'PG') {
+        return {
+          rumusan: `Perhatikan tabel distribusi nilai ulangan (nilai 60, 70, 80, 90 dengan frekuensi berturut-turut 4, 8, 10, 6) pada gambar di atas! Nilai rata-rata (mean) dari data pada tabel tersebut adalah ....`,
+          correctOption: `${mean}`,
+          distractors: ['72,5', '75,0', '80,0', '82,5'],
+          pembahasanHint: `Σ(f·x) = 240 + 560 + 800 + 540 = ${sumFx}; Σf = ${totalF}; rata-rata = ${sumFx}/${totalF} = ${mean}.`,
+        };
+      }
+      if (type === 'JAWABAN_SINGKAT') {
+        return {
+          rumusan: `Perhatikan tabel frekuensi pada gambar di atas (nilai 60→4, 70→8, 80→10)! Jika total seluruh data adalah 28, berapakah frekuensi nilai target (?) pada baris terakhir?`,
+          kunciSingkat: '6',
+          pembahasanHint: `28 − (4 + 8 + 10) = 6.`,
+        };
+      }
+    }
+    if (type === 'PG') {
+      return {
+        rumusan: `Perhatikan tabel data pengamatan (Data 1 = 12, Data 2 = 18, Data 3 = 24, Target = 16) pada gambar di atas! Selisih nilai maksimum dan minimum pada tabel tersebut adalah ....`,
+        correctOption: '12',
+        distractors: ['6', '8', '10', '14'],
+        pembahasanHint: `Nilai maksimum = 24 dan nilai minimum = 12, sehingga selisihnya = 24 − 12 = 12.`,
+      };
+    }
+    if (type === 'JAWABAN_SINGKAT') {
+      return {
+        rumusan: `Perhatikan tabel data pada gambar di atas (Data 1 = 12, Data 2 = 18, Data 3 = 24)! Jika nilai bertambah konstan +6 tiap baris, berapakah nilai target bertanda (?) pada baris ke-4?`,
+        kunciSingkat: '30',
+        pembahasanHint: `Pola bertambah +6 setiap baris, sehingga 24 + 6 = 30.`,
+      };
+    }
+    if (type === 'MENJODOHKAN') {
+      return {
+        rumusan: `Perhatikan tabel bernomor pada gambar di atas! Pasangkan label baris pada kolom kiri dengan keterangan nilai yang tepat pada kolom kanan terkait ${focus}!`,
+        pairs: [
+          { premise: `Baris (1) — ${focus}`, match: 'Data pengamatan tahap awal' },
+          { premise: `Baris (2) — Prinsip`, match: 'Hubungan variabel pendukung' },
+          { premise: `Baris (3) — Puncak`, match: 'Nilai capaian maksimum' },
+          { premise: `Baris (4) — Evaluasi`, match: 'Simpulan kecenderungan data' },
+        ],
+        pembahasanHint: `Setiap baris bernomor pada tabel gambar berkorespondensi 1-ke-1 dengan kolom kanan.`,
+      };
+    }
+    return {
+      rumusan: `Perhatikan tabel data pada gambar di atas mengenai ${focus}! Uraikan analisis perbandingan tren antarbaris serta simpulkan pola perubahannya secara sistematis!`,
+      kunciEsaiSteps: [
+        `Membaca data Variabel X dan Variabel Y dari Kondisi I–IV pada tabel gambar`,
+        `Menghitung laju perubahan nilai antarkondisi secara runtut`,
+        `Menyimpulkan pola hubungan antarvariabel terkait ${focus}`,
+      ],
+      pembahasanHint: `Analisis merujuk langsung pada baris Kondisi I–IV dalam tabel gambar.`,
+    };
+  }
+
+  // 7. Grafik / Kurva / Parabola / Diagram Batang / Koordinat Kartesius
+  if (/grafik|kurva|parabola|fungsi kuadrat|diagram batang|histogram|koordinat|kartesius|persamaan garis|gradien/i.test(ind.toLowerCase())) {
+    if (/diagram batang|histogram/i.test(combined)) {
+      if (type === 'PG') {
+        return {
+          rumusan: `Perhatikan diagram batang berskala mulai dari 0 pada gambar di atas (Senin: 12, Selasa: 18, Rabu: 24, Kamis: 16)! Selisih data tertinggi dan terendah pada grafik tersebut adalah ....`,
+          correctOption: '12',
+          distractors: ['6', '8', '10', '14'],
+          pembahasanHint: `Nilai tertinggi adalah Rabu (24) dan terendah adalah Senin (12), sehingga selisihnya 24 − 12 = 12.`,
+        };
+      }
+      if (type === 'JAWABAN_SINGKAT') {
+        return {
+          rumusan: `Perhatikan diagram batang berskala mulai dari 0 pada gambar di atas (Senin: 10, Selasa: 15, Rabu: 20)! Jika total seluruh data adalah 70, berapakah nilai batang keempat bertanda (?)?`,
+          kunciSingkat: '25',
+          pembahasanHint: `70 − (10 + 15 + 20) = 25.`,
+        };
+      }
+    }
+
+    if (/parabola|kuadrat|puncak|titik balik/i.test(combined)) {
+      if (type === 'PG') {
+        return {
+          rumusan: `Perhatikan grafik fungsi kuadrat f(x) = −(x − 1)² + 4 pada bidang Kartesius berangka mulai dari titik tengah 0 di atas! Grafik memotong sumbu X di (−1, 0) dan (3, 0), dengan garis putus-putus mengarah ke Titik Puncak P. Koordinat titik puncak grafik tersebut adalah ....`,
+          correctOption: '(1, 4)',
+          distractors: ['(1, −4)', '(−1, 4)', '(3, 4)', '(0, 3)'],
+          pembahasanHint: `Dari skala sumbu X dan Y pada garis putus-putus Titik Puncak P, absisnya x = 1 dan ordinatnya y = 4 (f(1) = 4), sehingga titik puncaknya adalah (1, 4).`,
+        };
+      }
+      if (type === 'JAWABAN_SINGKAT') {
+        return {
+          rumusan: `Perhatikan grafik parabola f(x) = x² − 2x − 3 pada koordinat Kartesius berangka mulai dari titik tengah 0 di atas! Ikuti garis putus-putus dari titik puncak P(1, ?) ke skala sumbu Y, lalu tuliskan nilai ordinat y tersebut!`,
+          kunciSingkat: '-4',
+          pembahasanHint: `Dari skala sumbu Y pada garis putus-putus titik puncak dan perhitungan f(1) = 1 − 2 − 3 = −4.`,
+        };
+      }
+    }
+
+    if (type === 'PG') {
+      return {
+        rumusan: `Perhatikan grafik garis lurus y = 2x + 2 pada bidang Kartesius berangka mulai dari titik tengah 0 di atas yang melalui (−2, −2), (−1, 0), dan (0, 2)! Berdasarkan garis bantu pada titik x = 2 di grafik tersebut, nilai y adalah ....`,
+        correctOption: '6',
+        distractors: ['2', '4', '8', '−2'],
+        pembahasanHint: `Mengikuti garis bantu dari x = 2 ke kurva lalu ke sumbu Y terbaca angka 6 (atau y = 2(2) + 2 = 6).`,
+      };
+    }
+    if (type === 'JAWABAN_SINGKAT') {
+      return {
+        rumusan: `Perhatikan grafik garis y = 2x berangka mulai dari titik tengah 0 yang melalui (−2, −4), (0, 0), dan (2, 4) pada gambar di atas! Ikuti garis bantu titik P(3, ?) ke skala sumbu Y untuk menentukan nilai y!`,
+        kunciSingkat: '6',
+        pembahasanHint: `Dari skala sumbu Y pada garis bantu x = 3 terbaca nilai 6, sesuai y = 2(3) = 6.`,
+      };
+    }
+    if (type === 'MENJODOHKAN') {
+      return {
+        rumusan: `Perhatikan grafik koordinat Kartesius berpusat di titik tengah 0 yang memuat titik bernomor 1, 2, 3, dan 4 pada gambar di atas! Pasangkan nomor titik pada kolom kiri dengan koordinat (x, y) atau keterangannya yang tepat pada kolom kanan!`,
+        pairs: [
+          { premise: 'Titik 1 di (−3, −2)', match: 'Berada di Kuadran III (x negatif, y negatif)' },
+          { premise: 'Titik 2 di (−1, 2)', match: 'Berada di Kuadran II (x negatif, y positif)' },
+          { premise: 'Titik 3 di (2, 1)', match: 'Berada di Kuadran I dengan x = 2, y = 1' },
+          { premise: 'Titik 4 di (4, 3)', match: 'Berada di Kuadran I dengan ordinat tertinggi y = 3' },
+        ],
+        pembahasanHint: `Posisi tiap titik bernomor dibaca langsung dari skala sumbu X dan Y mulai dari titik tengah 0.`,
+      };
+    }
+    if (type === 'ESAY') {
+      return {
+        rumusan: `Perhatikan grafik berangka mulai dari 0 dengan titik-titik koordinat (−2, −2), (0, 2), dan (2, 6) pada gambar di atas terkait ${focus}! Tentukan gradien garis, persamaan fungsi linearnya, serta uraikan cara menentukan titik potong terhadap sumbu X!`,
+        kunciEsaiSteps: [
+          `Menentukan gradien m = (6 − 2) / (2 − 0) = 2`,
+          `Menyusun persamaan garis y = 2x + 2 melalui titik potong sumbu Y (0, 2)`,
+          `Menentukan titik potong sumbu X saat y = 0 sehingga diperoleh (−1, 0)`,
+        ],
+        pembahasanHint: `Analisis menggunakan skala koordinat dari titik tengah 0 pada grafik.`,
+      };
+    }
+  }
+
+  // 8. Peta Wilayah Geografis
+  if (/\bpeta\b|wilayah|geografis|benua/i.test(ind.toLowerCase()) && !/peta konsep/i.test(ind.toLowerCase())) {
+    if (type === 'PG') {
+      return {
+        rumusan: `Perhatikan peta skematik wilayah A, B, dan C dengan skala 1 : 100.000 pada gambar di atas! Jika jarak antara Wilayah A dan Wilayah B pada peta adalah 4 cm, jarak sebenarnya kedua wilayah tersebut adalah ....`,
+        correctOption: '4 km',
+        distractors: ['0,4 km', '40 km', '400 m', '1,4 km'],
+        pembahasanHint: `Jarak sebenarnya = 4 cm × 100.000 = 400.000 cm = 4 km.`,
+      };
+    }
+    if (type === 'JAWABAN_SINGKAT') {
+      return {
+        rumusan: `Perhatikan peta skematik berskala 1 : 100.000 pada gambar di atas! Jika jarak ke titik bertanda (?) di peta adalah 5 cm, berapa km jarak sebenarnya?`,
+        kunciSingkat: '5 km',
+        pembahasanHint: `5 cm × 100.000 = 500.000 cm = 5 km.`,
+      };
+    }
+  }
+
+  // 9. Stimulus Gambar/Diagram Umum (Biologi, IPA, IPS, Bahasa, dll.)
+  if (indicatorRequiresImage(ind)) {
+    const stimDesc = guidance?.stimulusBody
+      ? `Perhatikan ${guidance.stimulusBody} pada gambar di atas!`
+      : `Perhatikan gambar/diagram mengenai ${focus} di atas!`;
+    const taskDesc = guidance?.task || `menentukan konsep ${focus}`;
+
+    if (type === 'PG') {
+      return {
+        rumusan: `${stimDesc} Berdasarkan visual tersebut (${cleanBab}), pernyataan yang paling tepat untuk ${taskDesc} adalah ....`,
+        correctOption: `Interpretasi yang tepat terhadap bagian dan proses ${focus} sesuai gambar stimulus`,
+        distractors: [
+          `Pernyataan yang menukar fungsi antarbagian pada gambar ${focus}`,
+          `Kesimpulan yang bertentangan dengan alur visual pada gambar`,
+          `Penjelasan umum yang mengabaikan label utama pada diagram`,
+          `Asumsi faktor luar yang tidak tampak pada gambar ${cleanBab}`,
+        ],
+        pembahasanHint: `Analisis mengacu pada komponen dan alur visual ${focus} yang ditampilkan pada gambar.`,
+      };
+    }
+    if (type === 'JAWABAN_SINGKAT') {
+      return {
+        rumusan: `${stimDesc} Tuliskan istilah atau hasil target bertanda (?) yang sesuai dengan ${focus}!`,
+        kunciSingkat: focus,
+        pembahasanHint: `Target bertanda (?) pada gambar merujuk pada ${focus}.`,
+      };
+    }
+    if (type === 'MENJODOHKAN') {
+      return {
+        rumusan: `${stimDesc} Pasangkanlah bagian bernomor (1–4) pada gambar di kolom kiri dengan fungsi atau padanan yang tepat di kolom kanan terkait ${focus}!`,
+        pairs: [
+          { premise: `Bagian 1 — Konsep awal ${focus}`, match: `Tahap pengenalan unsur pada ${cleanBab}` },
+          { premise: `Bagian 2 — Mekanisme inti`, match: `Proses utama yang tampak pada diagram` },
+          { premise: `Bagian 3 — Faktor pendukung`, match: `Variabel penentu hasil dalam ${subject}` },
+          { premise: `Bagian 4 — Output / Simpulan`, match: `Hasil akhir proses ${focus}` },
+        ],
+        pembahasanHint: `Setiap bagian bernomor pada diagram di gambar berpasangan 1-ke-1 dengan kolom kanan.`,
+      };
+    }
+    return {
+      rumusan: `${stimDesc} Uraikan secara sistematis analisis mengenai ${taskDesc} berdasarkan komponen pada gambar tersebut!`,
+      kunciEsaiSteps: [
+        `Mengidentifikasi seluruh unsur atau tahapan yang tampak pada gambar ${focus}`,
+        `Menjelaskan keterkaitan antarbagian dalam diagram sesuai prinsip ${subject}`,
+        `Menyimpulkan jawaban akhir secara runtut dan lengkap`,
+      ],
+      pembahasanHint: `Pembahasan merujuk pada alur visual ${focus} pada gambar soal.`,
+    };
+  }
+
+  return null;
+}
+
 function buildDomainQuestionBlueprint(params: {
   domain: SubjectDomain;
   subject: string;
@@ -1028,6 +1731,7 @@ function buildDomainQuestionBlueprint(params: {
   variantIdx: number;
   indikator?: string;
   tpText?: string;
+  wantsVisual?: boolean;
 }): DomainBlueprint {
   const {
     domain,
@@ -1041,6 +1745,7 @@ function buildDomainQuestionBlueprint(params: {
     variantIdx,
     indikator,
     tpText,
+    wantsVisual,
   } = params;
 
   const tpGuidance = extractTpGuidance(tpText);
@@ -1071,6 +1776,27 @@ function buildDomainQuestionBlueprint(params: {
       variantIdx,
       indikator: indikator || tpText,
     });
+  }
+
+  // ATURAN KETAT KESESUAIAN VISUAL: jika indikator atau soal meminta gambar/tabel/grafik/diagram/peta/rangkaian,
+  // wajib bangkitkan soal yang konten & angkanya cocok 100% dengan gambar tersebut.
+  if ((indikator && indicatorRequiresImage(indikator)) || wantsVisual) {
+    const visualBp = buildVisualMatchedBlueprint({
+      indikator:
+        indikator && indicatorRequiresImage(indikator)
+          ? indikator
+          : `Disajikan gambar atau diagram mengenai ${cleanSub}`,
+      guidance: indicatorGuidance,
+      type,
+      cleanBab,
+      cleanSub,
+      subject,
+      tier,
+      variantIdx,
+    });
+    if (visualBp) {
+      return visualBp;
+    }
   }
 
   // 1. PILIHAN GANDA (PG)
@@ -2614,13 +3340,17 @@ export function generateSmartDraftContentForQuestion(
     (isPlaceholderRumusan(q.rumusanSoal) || forceReplaceAutoDraft || q.isAutoDraft === true);
 
   const isManualIndikator = Boolean(q.manualFields?.indikator);
+  const indikatorMismatch = doesIndikatorMismatchType(q.indikator, q.type);
+  const hasVisualIndikator = indicatorRequiresImage(q.indikator);
+  const wantsVisual = Boolean(q.butuhGambar || hasVisualIndikator);
+
   const willRegenerateIndikator =
     !isManualIndikator &&
-    ((replacePlaceholders && isPlaceholderIndikator(q.indikator)) ||
-      (forceReplaceAutoDraft && (isAutoDraftEligible || isPlaceholderIndikator(q.indikator))));
+    ((replacePlaceholders && (isPlaceholderIndikator(q.indikator) || indikatorMismatch)) ||
+      (forceReplaceAutoDraft && (isAutoDraftEligible || isPlaceholderIndikator(q.indikator) || indikatorMismatch)));
 
   const authoritativeIndikator =
-    !willRegenerateIndikator && !isPlaceholderIndikator(q.indikator)
+    !isPlaceholderIndikator(q.indikator) && (!willRegenerateIndikator || hasVisualIndikator)
       ? q.indikator
       : undefined;
 
@@ -2639,6 +3369,7 @@ export function generateSmartDraftContentForQuestion(
     variantIdx: subIdx,
     indikator: authoritativeIndikator,
     tpText,
+    wantsVisual,
   });
 
   const isManualCp = Boolean(q.manualFields?.kdCp);
@@ -2650,7 +3381,19 @@ export function generateSmartDraftContentForQuestion(
       : q.kdCp;
 
   const nextIndikator = willRegenerateIndikator
-    ? generateSmartIndikatorAbcd(q, metadata, tpText, blueprint.rumusan)
+    ? q.indikator && !isPlaceholderIndikator(q.indikator) && (indikatorMismatch || hasVisualIndikator)
+      ? syncIndikatorDenganBentukSoal(
+          q.indikator,
+          { ...q, butuhGambar: wantsVisual },
+          metadata,
+          tpText
+        )
+      : generateSmartIndikatorAbcd(
+          { ...q, butuhGambar: wantsVisual },
+          metadata,
+          tpText,
+          blueprint.rumusan
+        )
     : q.indikator;
 
   const nextRumusan = shouldRefreshStem ? blueprint.rumusan : q.rumusanSoal;
@@ -2803,7 +3546,7 @@ export function generateSmartDraftContentForQuestion(
       ? blueprint.pembahasanHint || generateDefaultPembahasan(nextUpdatedBase, metadata)
       : q.pembahasan;
 
-  return {
+  const resultBeforeVisual: QuestionItem = {
     ...nextUpdatedBase,
     indikator: convertAsciiMathToUnicode(nextUpdatedBase.indikator),
     rumusanSoal: convertAsciiMathToUnicode(nextUpdatedBase.rumusanSoal),
@@ -2823,6 +3566,20 @@ export function generateSmartDraftContentForQuestion(
     })),
     pembahasan: convertAsciiMathToUnicode(rawPembahasan),
   };
+
+  if (
+    resultBeforeVisual.butuhGambar ||
+    resultBeforeVisual.kodeSvg ||
+    indicatorRequiresImage(resultBeforeVisual.indikator, resultBeforeVisual.rumusanSoal)
+  ) {
+    return applyVisualAdaptationToQuestion(
+      { ...resultBeforeVisual, butuhGambar: true },
+      metadata,
+      true,
+      Boolean(shouldRefreshStem && forceReplaceAutoDraft)
+    );
+  }
+  return resultBeforeVisual;
 }
 
 export function generateAutoCustomFieldValue(
@@ -3078,13 +3835,18 @@ export function autoPopulateQuestionsForColumns(
               : syncedBaseQ.pembahasan,
         };
 
-    const baseDraft: QuestionItem = {
+    const baseDraftPrepared: QuestionItem = {
       ...baseDraftRaw,
       sumberBuku:
         !q.manualFields?.sumberBuku && options?.refreshMetadataFields
           ? `Panduan ${metadata.mataPelajaran} ${metadata.kelas} (${metadata.fase}) · ${regShort} (${metadata.kurikulum})`
           : baseDraftRaw.sumberBuku,
     };
+    const baseDraft: QuestionItem =
+      baseDraftPrepared.butuhGambar ||
+      indicatorRequiresImage(baseDraftPrepared.indikator, baseDraftPrepared.rumusanSoal)
+        ? applyVisualAdaptationToQuestion(baseDraftPrepared, metadata, true)
+        : baseDraftPrepared;
 
     const nextCustomFields: Record<string, string> = {
       ...(baseDraft.customFields || {}),

@@ -33,12 +33,19 @@ import {
   tierFromCognitiveLevel,
 } from '../data/defaultExamData';
 import {
+  doesIndikatorMismatchType,
   generateAutoCustomFieldValue,
   generateDefaultPembahasan,
   generateDefaultTujuanPembelajaran,
   generateSmartDraftContentForQuestion,
   normalizeCustomFieldKey,
+  syncIndikatorDenganBentukSoal,
+  syncQuestionForTypeChange,
 } from '../utils/autoFillAcuan';
+import {
+  applyVisualAdaptationToQuestion,
+  indicatorRequiresImage,
+} from '../utils/visualHelpers';
 import {
   downloadKartuSoalExcel,
   downloadKartuSoalPdf,
@@ -152,17 +159,27 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
       }
 
       if (patch.type !== undefined) {
-        return generateSmartDraftContentForQuestion(
-          {
-            ...merged,
-            useOptionE: merged.type === 'PG' ? true : merged.useOptionE,
-          },
-          metadata,
-          merged.tujuanPembelajaran ||
-            generateDefaultTujuanPembelajaran(merged, metadata),
-          true,
-          false
-        );
+        return syncQuestionForTypeChange(merged, patch.type, metadata);
+      }
+
+      const contentChanged =
+        patch.indikator !== undefined ||
+        patch.rumusanSoal !== undefined ||
+        patch.opsiPg !== undefined ||
+        patch.kunciSingkat !== undefined ||
+        patch.pasanganMenjodohkan !== undefined;
+      if (contentChanged) {
+        const needsVisual =
+          Boolean(merged.butuhGambar) ||
+          indicatorRequiresImage(merged.indikator, merged.rumusanSoal);
+        if (needsVisual && merged.jenisGambar !== 'manual') {
+          return applyVisualAdaptationToQuestion(
+            { ...merged, butuhGambar: true },
+            metadata,
+            true,
+            merged.jenisGambar === 'svg' || patch.indikator !== undefined
+          );
+        }
       }
       return merged;
     });
@@ -178,19 +195,31 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
   const regenerateFromIndikator = (id: string) => {
     const updated = questions.map((q) => {
       if (q.id !== id) return q;
+      const tp =
+        q.tujuanPembelajaran || generateDefaultTujuanPembelajaran(q, metadata);
+      const syncedInd =
+        q.indikator?.trim() && doesIndikatorMismatchType(q.indikator, q.type)
+          ? syncIndikatorDenganBentukSoal(q.indikator, q, metadata, tp)
+          : q.indikator;
+      const keepsVisual =
+        Boolean(q.butuhGambar) || indicatorRequiresImage(syncedInd, q.rumusanSoal);
       const prepared: QuestionItem = {
         ...q,
+        indikator: syncedInd,
+        butuhGambar: keepsVisual,
+        ...(q.jenisGambar !== 'manual'
+          ? { jenisGambar: undefined, kodeSvg: '', gambarUrl: '', deskripsiGambar: '' }
+          : {}),
         isAutoDraft: true,
         manualFields: {
           ...(q.manualFields || {}),
-          indikator: Boolean(q.indikator?.trim()),
+          indikator: Boolean(syncedInd?.trim()),
         },
       };
       return generateSmartDraftContentForQuestion(
         prepared,
         metadata,
-        prepared.tujuanPembelajaran ||
-          generateDefaultTujuanPembelajaran(prepared, metadata),
+        tp,
         true,
         true,
         Math.max(0, prepared.nomor - 1)

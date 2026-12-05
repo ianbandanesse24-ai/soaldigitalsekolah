@@ -224,6 +224,7 @@ async function withRetry<T>(
 const TRANSIENT_COOLDOWN_MS = 60_000;
 const DAILY_QUOTA_COOLDOWN_MS = 30 * 60_000;
 const modelCooldownUntil: Record<string, number> = {};
+const permanentlyUnavailableModels = new Set<string>();
 
 function isDailyQuotaExhausted(err: unknown): boolean {
   const msg = String((err as { message?: string })?.message || '');
@@ -242,6 +243,7 @@ function markModelHealthy(model: string) {
 }
 
 function isModelOnCooldown(model: string): boolean {
+  if (permanentlyUnavailableModels.has(model)) return true;
   const until = modelCooldownUntil[model] || 0;
   return until > Date.now();
 }
@@ -275,10 +277,28 @@ async function generateTextWithFallback(
     };
   };
 
-  const candidates = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-2.5-flash'] as const;
-  const availableNow = candidates.filter((m) => !isModelOnCooldown(m));
+  const candidates = [
+    'gemini-4-hydrogen',
+    'gemini-3.1-flash-lite',
+    'gemini-3.5-flash-lite',
+  ] as const;
+  const supportedCandidates = candidates.filter(
+    (m) => !permanentlyUnavailableModels.has(m)
+  );
+  const pool =
+    supportedCandidates.length > 0 ? supportedCandidates : [...candidates];
+  const availableNow = pool.filter((m) => !isModelOnCooldown(m));
+  const fallbackPool = [
+    'gemini-3.1-flash-lite',
+    'gemini-3.5-flash-lite',
+    'gemini-4-hydrogen',
+  ].filter((m) => !permanentlyUnavailableModels.has(m));
   const activeModels: string[] =
-    availableNow.length > 0 ? [...availableNow] : ['gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-4-hydrogen'];
+    availableNow.length > 0
+      ? [...availableNow]
+      : fallbackPool.length > 0
+      ? fallbackPool
+      : [...candidates];
 
   // Batasi total waktu percobaan di server (<= 32 detik) agar selalu selesai sebelum batas timeout proxy Nginx (60 detik)
   const MAX_SERVER_RETRY_BUDGET_MS = 32_000;
@@ -296,7 +316,9 @@ async function generateTextWithFallback(
   let modelCursor = 0;
 
   for (let i = 0; i < schedule.length; i++) {
-    const usable = activeModels.filter((m) => !skippedForSession.has(m));
+    const usable = activeModels.filter(
+      (m) => !skippedForSession.has(m) && !permanentlyUnavailableModels.has(m)
+    );
     if (usable.length === 0) break;
 
     if (i > 0 && Date.now() - startedAt >= MAX_SERVER_RETRY_BUDGET_MS) {
@@ -334,18 +356,27 @@ async function generateTextWithFallback(
       const errStatus =
         Number((err as { status?: number; code?: number })?.status || (err as { code?: number })?.code) ||
         0;
-      console.warn(
-        `[Gemini fallback] attempt=${i + 1}/${schedule.length} model=${model} status=${errStatus || 'ERR'} msg=${errMsg.slice(0, 180)}`
-      );
       const isModelSpecificError =
         errStatus === 404 ||
         errStatus === 400 ||
-        /NOT_FOUND|INVALID_ARGUMENT|not found for API version|not supported/i.test(errMsg);
+        /NOT_FOUND|INVALID_ARGUMENT|not found for API version|not supported|no longer available/i.test(
+          errMsg
+        );
       if (isModelSpecificError) {
         skippedForSession.add(model);
-        markModelDegraded(model, err);
+        if (errStatus === 404 || /NOT_FOUND|no longer available|not found for API version/i.test(errMsg)) {
+          permanentlyUnavailableModels.add(model);
+        } else {
+          markModelDegraded(model, err);
+        }
+        console.warn(
+          `[Gemini fallback] attempt=${i + 1}/${schedule.length} model=${model} status=${errStatus || 'ERR'} (model dinonaktifkan)`
+        );
         continue;
       }
+      console.warn(
+        `[Gemini fallback] attempt=${i + 1}/${schedule.length} model=${model} status=${errStatus || 'ERR'} msg=${errMsg.slice(0, 180)}`
+      );
       if (!isTransientDemandError(err)) {
         throw err;
       }
@@ -473,23 +504,71 @@ function stripLatexToUnicode(text: string): string {
     .replace(/_([0-9nijk]+)/g, (_, c: string) => c.split('').map((ch) => sub[ch] ?? ch).join(''));
 }
 
+function reconcilePgKeyWithPembahasan(
+  opsi: string[],
+  rawKunci: string,
+  pembahasan: string
+): string {
+  const cleanLetterMatch = String(rawKunci || '')
+    .trim()
+    .toUpperCase()
+    .match(/\b([A-E])\b/);
+  const currentLetter = cleanLetterMatch?.[1] || 'A';
+  if (!Array.isArray(opsi) || opsi.length === 0 || !pembahasan) {
+    return currentLetter;
+  }
+
+  const finalMatch = pembahasan.match(/(?:hasil\s+akhir|jawaban\s*(?:akhir|benar)?)\s*[:=]\s*([^\n.;]+)/i);
+  if (!finalMatch) return currentLetter;
+  const targetRaw = finalMatch[1].trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!targetRaw || targetRaw.length > 60) return currentLetter;
+
+  // Ekstrak nilai dari setiap opsi ["A. 88 cm²", ...]
+  const parsedOpts = opsi
+    .map((o, idx) => {
+      const m = String(o || '').trim().match(/^([A-E])\s*[.):-]\s*([\s\S]+)$/i);
+      const letter = m ? m[1].toUpperCase() : ['A', 'B', 'C', 'D', 'E'][idx];
+      const body = (m ? m[2] : String(o || '')).trim().toLowerCase().replace(/\s+/g, ' ');
+      return { letter, body };
+    })
+    .filter((x) => x.letter && x.body);
+
+  const currentOpt = parsedOpts.find((x) => x.letter === currentLetter);
+  if (currentOpt && (currentOpt.body === targetRaw || targetRaw.includes(currentOpt.body))) {
+    return currentLetter;
+  }
+
+  const exactMatch = parsedOpts.find((x) => x.body === targetRaw);
+  if (exactMatch) return exactMatch.letter;
+
+  const containedMatches = parsedOpts.filter(
+    (x) => x.body.length >= 2 && (targetRaw.includes(x.body) || x.body.includes(targetRaw))
+  );
+  if (containedMatches.length === 1) {
+    return containedMatches[0].letter;
+  }
+  return currentLetter;
+}
+
 const QUESTION_SYSTEM_INSTRUCTION = `Anda adalah ahli pembuat soal dan penyaji konten matematika, sains, dan teknis SMA Kurikulum Deep Learning (Fase E & F) yang presisi, visual, rapi, dan akurat.
 
-Keluarkan output HANYA dalam format JSON dengan struktur tepat berikut:
+Keluaran output HANYA dalam format JSON dengan struktur tepat berikut:
 {
+  "indikator": "indikator ABCD yang selaras dengan bentuk soal dan media visual",
   "soal": "teks soal",
   "butuh_gambar": true/false,
   "jenis_gambar": "ai" atau "svg",
   "deskripsi_gambar": "deskripsi rinci gambar",
   "kode_svg": "kode SVG jika jenis_gambar = svg",
   "opsi": ["A. ...", "B. ...", "C. ...", "D. ...", "E. ..."],
-  "kunci": "huruf jawaban benar",
+  "pasangan": [{"premise": "...", "match": "..."}],
+  "kunci": "huruf jawaban benar atau kunci singkat/rubrik esai",
   "pembahasan": "langkah penyelesaian lengkap"
 }
 
 ATURAN WAJIB PENYAJIAN MATEMATIKA, SAINS & VISUAL:
 1. DILARANG MEMAKAI LATEX:
-   - Jangan pernah memakai sintaks LaTeX: tanpa tanda $, $$, \\frac, \\sqrt, \\sum, \\(, \\[, atau sejenisnya di field mana pun (soal, opsi, kunci, pembahasan, maupun label SVG).
+   - Jangan pernah memakai sintaks LaTeX: tanpa tanda $, $$, \\frac, \\sqrt, \\sum, \\(, \\[, atau sejenisnya di field mana pun (indikator, soal, opsi, pasangan, kunci, pembahasan, maupun label SVG).
    - Tulis seluruh rumus dengan teks biasa dan simbol Unicode:
      * Pangkat: x², x³, aⁿ, 10⁻³. Indeks bawah: x₁, x₂, aₙ, H₂O, H₂SO₄, Fe³⁺.
      * Akar: √x, ∛x, √(a² + b²).
@@ -503,25 +582,44 @@ ATURAN WAJIB PENYAJIAN MATEMATIKA, SAINS & VISUAL:
      * Untuk soal hitungan/sains/teknis: tulis ringkasan inti (1 kalimat), tulis rumus utama di baris tersendiri beserta keterangan tiap variabel di bawahnya, lalu tuliskan penyelesaian langkah demi langkah bernomor (1., 2., 3., satu langkah per baris), dan akhiri dengan "Hasil akhir: ..." yang 100% cocok dengan "kunci".
      * Untuk soal konseptual non-hitungan: jelaskan alasan logis jawaban benar dan catatan konsep kuncinya secara ringkas dan runtut.
 
-3. Deteksi Kebutuhan Gambar (butuh_gambar):
-   - Jika indikator soal menyebut kata: "gambar", "diagram", "grafik", "tabel", "peta", "skema", "rangkaian", "kurva", "gaya", atau frasa "perhatikan gambar", WAJIB set "butuh_gambar": true.
+3. ATURAN MUTLAK KESESUAIAN GAMBAR & INDIKATOR (butuh_gambar):
+   - Jika indikator soal menyebut kata: "gambar", "diagram", "grafik", "tabel", "peta", "skema", "rangkaian", "kurva", "gaya", "ilustrasi", "bagan", "histogram", atau frasa "disajikan gambar/tabel/grafik..." / "perhatikan gambar":
+     (a) WAJIB set "butuh_gambar": true (TIDAK BOLEH false atau kosong!).
+     (b) Seluruh isi "soal", "opsi", "pasangan", "kunci", dan "pembahasan" WAJIB membahas dan merujuk secara spesifik pada objek, angka, besaran, dan label gambar yang disebut pada indikator tersebut (DILARANG membuat soal tentang topik lain yang tidak cocok dengan gambar indikator!).
+     (c) Visual yang dihasilkan ("kode_svg" atau "deskripsi_gambar") WAJIB menggambarkan objek, label huruf/angka, dan data yang 100% sama dengan "soal" dan "indikator" tersebut.
    - Jika permintaan mengaktifkan mode soal bergambar, WAJIB set "butuh_gambar": true.
    - Jika soal murni verbal/hitungan aljabar tanpa visual dan tidak menyebut kata-kata di atas, set "butuh_gambar": false, "deskripsi_gambar": "", "kode_svg": "".
 
-4. Penentuan jenis_gambar (hanya jika butuh_gambar = true):
+4. Penentuan jenis_gambar & Penyesuaian Bentuk Soal (hanya jika butuh_gambar = true):
    - Untuk GRAFIK fungsi/koordinat Kartesius/histogram/diagram batang-garis, TABEL data rapi, GEOMETRI (segitiga, lingkaran, sudut, bangun ruang, vektor), DIAGRAM GAYA fisika, atau RANGKAIAN LISTRIK sederhana:
      WAJIB pakai "jenis_gambar": "svg".
      Tulis "kode_svg" lengkap dan valid (<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 320" width="520" height="320">...</svg>) dengan latar belakang persegi putih (#ffffff), warna kontras dan garis tegas, serta seluruh label angka/huruf/satuan Unicode terbaca jelas tanpa tumpang tindih.
+     ATURAN WAJIB GRAFIK TERPERINCI & MUDAH DIJAWAB (SVG):
+     * Jika visual berbentuk GRAFIK (koordinat Kartesius, grafik fungsi linear/kuadrat/eksponen/trigonometri, diagram batang/garis, histogram, atau grafik kinematika): gambarlah secara TERPERINCI dan SESUAIKAN PERSIS dengan soal agar soal tersebut DAPAT DIJAWAB DENGAN MUDAH langsung dari pembacaan grafik!
+     * Untuk grafik Kartesius / fungsi / koordinat: tempatkan perpotongan sumbu X dan sumbu Y di TITIK TENGAH 0 (pusat O(0, 0)), lengkapi garis kisi (grid) tipis, tanda panah pada ujung sumbu, garis skala kecil (tick marks), serta ANGKA SKALA NUMERIK YANG TERTULIS JELAS pada sumbu X dan Y mulai dari titik tengah 0 (misalnya ..., -4, -3, -2, -1, 0, 1, 2, 3, 4, ...) sehingga seluruh koordinat yang dibutuhkan soal tercantum jelas tanpa menebak-nebak!
+     * Untuk diagram batang / histogram / grafik waktu murni positif: tampilkan sumbu bernomor mulai dari 0 di pangkal sumbu dengan angka skala rapi dan nilai tiap batang/titik persis seperti soal.
+     * Plot kurva/garis/titik tepat di posisi koordinatnya sesuai skala angka, sertakan garis putus-putus proyeksi dari setiap titik penting (dan titik yang ditanyakan soal) menuju angka sumbu X dan Y agar siswa mudah membaca jawabannya, dan pastikan label titik TIDAK tumpang tindih dengan angka skala sumbu.
      Isi "deskripsi_gambar" dengan ringkasan singkat isi SVG tersebut.
    - Untuk ilustrasi/diagram BIOLOGI (struktur sel, organel, jantung, nefron, daun, siklus air/karbon, jaring makanan), PETA geografis/sejarah, ilustrasi eksperimen laboratorium kimia/fisika non-skematik, atau ilustrasi kontekstual lainnya:
      WAJIB pakai "jenis_gambar": "ai".
      Tulis "deskripsi_gambar" yang SANGAT RINCI (dalam bahasa Inggris agar optimal untuk model pembuat gambar, sambil mempertahankan label angka/huruf persis sesuai soal): sebutkan objek utama, bagian-bagian yang diberi nomor/huruf secara eksplisit (misal "part 1 pointing to mitochondria, part 2 pointing to nucleus..."), gaya ilustrasi buku pelajaran ilmiah yang bersih ("clean flat educational science textbook diagram illustration, crisp black outlines, clear numbered callout lines 1, 2, 3, 4"), dan latar belakang putih polos ("pure solid white background, no cluttered text").
      Kosongkan "kode_svg": "".
+   - PENYESUAIAN VISUAL TERHADAP BENTUK SOAL:
+     * PG: gambar/grafik/tabel menyajikan stimulus data atau label lengkap yang mengarah tepat ke satu opsi benar A–E (atau A–D).
+     * JAWABAN_SINGKAT: gambar/grafik/tabel WAJIB menandai SATU target yang dicari dengan tanda tanya "?" (misal sel tabel "?", titik grafik "P(x, ?)", atau ukuran "x = ?") yang jawabannya persis = "kunci".
+     * MENJODOHKAN: gambar/grafik/tabel WAJIB memuat bagian/baris/titik bernomor "1, 2, 3, 4" yang koresponden 1-ke-1 dengan 4 item pada "pasangan".
+     * ESAY: gambar/grafik/tabel menyajikan data multi-baris, multi-fase, atau skema bertahap yang menuntut analisis uraian berlangkah.
 
-5. Konsistensi Soal, Label Gambar, Opsi, Kunci, dan Indikator:
-   - Rumusan soal, label gambar/SVG, opsi jawaban, kunci jawaban, dan pembahasan WAJIB 100% mengikuti petunjuk Indikator Soal serta konsisten satu sama lain.
-   - Untuk Pilihan Ganda 5 opsi (A-E), buat array "opsi" berisi 5 item: ["A. ...", "B. ...", "C. ...", "D. ...", "E. ..."]. Untuk 4 opsi (A-D), buat 4 item.
-   - Untuk Pilihan Ganda, "kunci" cukup berisi SATU HURUF kapital ("A", "B", "C", "D", atau "E").`;
+5. Sinkronisasi Indikator, Soal, Label Gambar, Opsi/Pasangan, dan Kunci dengan Bentuk Soal:
+   - Field "indikator" WAJIB berpola ABCD ("Disajikan ..., peserta didik dapat ... dengan benar.") yang selaras dengan Bentuk Soal DAN menyebut media visualnya (misal "Disajikan tabel/grafik/diagram/gambar ...") apabila "butuh_gambar": true:
+     * PG: "... dapat menentukan/memilih ... melalui pilihan A–E dengan benar." (atau A–D bila 4 opsi).
+     * JAWABAN_SINGKAT: "... dapat menuliskan nilai/istilah ... secara singkat dan tepat dengan benar."
+     * MENJODOHKAN: "... dapat memasangkan pernyataan/unsur pada kolom kiri dengan padanan yang tepat di kolom kanan dengan benar."
+     * ESAY: "... dapat menguraikan langkah analisis/penyelesaian ... secara sistematis dan lengkap dengan benar."
+   - PG: buat array "opsi" berisi 5 item ["A. ...", ..., "E. ..."] (atau 4 item bila diminta 4 opsi), "pasangan": [], dan "kunci" SATU HURUF kapital ("A"–"E").
+   - JAWABAN_SINGKAT: "opsi": [], "pasangan": [], "kunci" berisi satu jawaban singkat & pasti.
+   - MENJODOHKAN: "opsi": [], isi "pasangan" dengan 4 objek { "premise": "...", "match": "..." } yang jelas & berkorespondensi 1-ke-1 dengan label gambar (jika bergambar), dan "kunci" ringkasan pasangan.
+   - ESAY: "opsi": [], "pasangan": [], dan "kunci" berupa rubrik penskoran bernomor yang sistematis.`;
 
 const app = express();
 app.use(express.json({ limit: '30mb' }));
@@ -561,7 +659,7 @@ app.post('/api/gemini/generate-question', async (req: Request, res: Response) =>
 
     const ai = getGeminiClient();
     const isEnglishSubject = /\b(bahasa\s+inggris|english)\b/i.test(String(mataPelajaran));
-    const needsByIndikator = /\b(gambar|diagram|grafik|tabel|peta|skema|rangkaian|ilustrasi|kurva|bagan|perhatikan gambar)\b/i.test(
+    const needsByIndikator = /\b(gambar|diagram|grafik|tabel|peta|skema|rangkaian|ilustrasi|kurva|bagan|histogram|denah|perhatikan gambar|disajikan gambar|disajikan tabel|disajikan grafik|disajikan diagram|figure|chart|graph|table|diagram)\b/i.test(
       `${indikator} ${materi} ${tujuanPembelajaran}`
     );
 
@@ -578,8 +676,8 @@ app.post('/api/gemini/generate-question', async (req: Request, res: Response) =>
         ? `- ATURAN BAHASA MUTLAK (BAHASA INGGRIS): Karena mata pelajaran adalah ${mataPelajaran}, seluruh teks pada "soal", setiap pilihan jawaban pada "opsi" (A-E), dan "kunci" (untuk non-PG) WAJIB ditulis 100% dalam BAHASA INGGRIS SMA yang alami, baku, dan gramatikal—meskipun Indikator Soal atau Materi ditulis dalam bahasa Indonesia.`
         : '',
       forceImage || needsByIndikator
-        ? `- STATUS GAMBAR: WAJIB "butuh_gambar": true (soal berbasis visual/gambar sesuai indikator atau mode soal bergambar).`
-        : `- STATUS GAMBAR: Evaluasi indikator soal; set "butuh_gambar": true jika indikator menyebut gambar/diagram/grafik/tabel/peta/perhatikan gambar.`,
+        ? `- ATURAN MUTLAK VISUAL-SOAL: WAJIB "butuh_gambar": true! Gambar/diagram/tabel/grafik pada "kode_svg" atau "deskripsi_gambar" HARUS menggambarkan objek, ukuran, label huruf/angka yang PERSIS SAMA dengan "Indikator Soal" dan "soal". Jangan sampai soalnya lain dan gambarnya lain. Khusus bila berupa GRAFIK, sesuaikan persis dengan perintah & pertanyaan soal agar siswa dapat MENJAWAB SOAL DENGAN MUDAH langsung dari grafik: tampilkan angka skala jelas di sumbu X & Y mulai dari titik tengah 0 (atau sudut 0 untuk diagram batang/waktu), garis kisi rapi, kurva akurat, dan garis putus-putus proyeksi dari titik yang ditanyakan ke angka pada sumbu!`
+        : `- STATUS GAMBAR: Evaluasi indikator soal; set "butuh_gambar": true jika indikator menyebut gambar/diagram/grafik/tabel/peta/perhatikan gambar, dan pastikan gambar 100% cocok dengan soal (jika grafik, wajib terperinci dengan angka skala mulai dari titik tengah 0 dan mudah dibaca untuk menjawab soal).`,
       preferredVisualType === 'ai' || preferredVisualType === 'svg'
         ? `- Preferensi jenis gambar: "${preferredVisualType}".`
         : '',
@@ -597,6 +695,10 @@ app.post('/api/gemini/generate-question', async (req: Request, res: Response) =>
         responseSchema: {
           type: Type.OBJECT,
           properties: {
+            indikator: {
+              type: Type.STRING,
+              description: 'Indikator ABCD yang sinkron 100% dengan Bentuk Soal dan media visualnya (gambar/grafik/tabel).',
+            },
             soal: {
               type: Type.STRING,
               description: 'Teks lengkap rumusan soal tanpa LaTeX (pakai simbol Unicode).',
@@ -611,7 +713,7 @@ app.post('/api/gemini/generate-question', async (req: Request, res: Response) =>
             },
             deskripsi_gambar: {
               type: Type.STRING,
-              description: 'Deskripsi sangat rinci tentang gambar (objek, nomor/huruf label, gaya buku pelajaran, latar putih).',
+              description: 'Deskripsi sangat rinci tentang gambar (objek, nomor/huruf label, gaya buku pelajaran, latar putih) yang disesuaikan dengan Bentuk Soal.',
             },
             kode_svg: {
               type: Type.STRING,
@@ -622,22 +724,36 @@ app.post('/api/gemini/generate-question', async (req: Request, res: Response) =>
               items: { type: Type.STRING },
               description: 'Daftar pilihan jawaban diawali huruf, misal ["A. ...", "B. ...", ...]. Kosong [] jika bukan PG.',
             },
+            pasangan: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  premise: { type: Type.STRING },
+                  match: { type: Type.STRING },
+                },
+                required: ['premise', 'match'],
+              },
+              description: 'Daftar 4 pasangan kolom kiri dan kanan khusus jika Bentuk Soal = MENJODOHKAN, kosong [] jika bukan.',
+            },
             pembahasan: {
               type: Type.STRING,
               description: 'Tulis pembahasan runtut tanpa LaTeX (rumus, keterangan variabel, langkah bernomor, Hasil akhir: ...) terlebih dahulu sebelum menentukan kunci.',
             },
             kunci: {
               type: Type.STRING,
-              description: 'Huruf kunci jawaban benar untuk PG (A/B/C/D/E) yang 100% cocok dengan Hasil akhir pembahasan, atau teks kunci untuk isian/esai.',
+              description: 'Huruf kunci jawaban benar untuk PG (A/B/C/D/E) yang 100% cocok dengan Hasil akhir pembahasan, atau teks kunci untuk isian/esai/menjodohkan.',
             },
           },
           required: [
+            'indikator',
             'soal',
             'butuh_gambar',
             'jenis_gambar',
             'deskripsi_gambar',
             'kode_svg',
             'opsi',
+            'pasangan',
             'pembahasan',
             'kunci',
           ],
@@ -647,12 +763,14 @@ app.post('/api/gemini/generate-question', async (req: Request, res: Response) =>
 
     const rawText = (response.text ?? '').trim();
     const parsed = safeParseGeminiJson<{
+      indikator?: string;
       soal?: string;
       butuh_gambar?: boolean;
       jenis_gambar?: string;
       deskripsi_gambar?: string;
       kode_svg?: string;
       opsi?: unknown[];
+      pasangan?: { premise?: string; match?: string }[];
       kunci?: string;
       pembahasan?: string;
     }>(rawText, 'pembuatan soal');
@@ -661,17 +779,39 @@ app.post('/api/gemini/generate-question', async (req: Request, res: Response) =>
         ? sanitizeSvgMarkup(stripLatexToUnicode(parsed.kode_svg))
         : '';
 
+    const cleanedOpsi = Array.isArray(parsed.opsi)
+      ? parsed.opsi.map((o: unknown) => stripLatexToUnicode(String(o)))
+      : [];
+    const cleanedPembahasan = stripLatexToUnicode(String(parsed.pembahasan || '').trim());
+    const rawKunci = stripLatexToUnicode(String(parsed.kunci || '').trim());
+    const reconciledKunci =
+      type === 'PG' && cleanedOpsi.length > 0
+        ? reconcilePgKeyWithPembahasan(cleanedOpsi, rawKunci, cleanedPembahasan)
+        : rawKunci;
+    const finalIndikator = stripLatexToUnicode(String(parsed.indikator || '').trim()) || String(indikator || '');
+    const finalSoal = stripLatexToUnicode(String(parsed.soal || '').trim());
+    const finalButuhGambar = Boolean(parsed.butuh_gambar || forceImage || needsByIndikator);
+    const rawDesc = stripLatexToUnicode(String(parsed.deskripsi_gambar || '').trim());
+
     const normalizedResult = {
-      soal: stripLatexToUnicode(String(parsed.soal || '').trim()),
-      butuh_gambar: Boolean(parsed.butuh_gambar || forceImage || needsByIndikator),
+      indikator: finalIndikator,
+      soal: finalSoal,
+      butuh_gambar: finalButuhGambar,
       jenis_gambar: parsed.jenis_gambar === 'svg' ? 'svg' : 'ai',
-      deskripsi_gambar: stripLatexToUnicode(String(parsed.deskripsi_gambar || '').trim()),
+      deskripsi_gambar:
+        rawDesc || (finalButuhGambar ? `Ilustrasi visual untuk soal: ${finalSoal || finalIndikator}` : ''),
       kode_svg: sanitizedSvg,
-      opsi: Array.isArray(parsed.opsi)
-        ? parsed.opsi.map((o: unknown) => stripLatexToUnicode(String(o)))
+      opsi: cleanedOpsi,
+      pasangan: Array.isArray(parsed.pasangan)
+        ? parsed.pasangan
+            .map((p) => ({
+              premise: stripLatexToUnicode(String(p?.premise || '').trim()),
+              match: stripLatexToUnicode(String(p?.match || '').trim()),
+            }))
+            .filter((p) => p.premise.length > 0 || p.match.length > 0)
         : [],
-      kunci: stripLatexToUnicode(String(parsed.kunci || '').trim()),
-      pembahasan: stripLatexToUnicode(String(parsed.pembahasan || '').trim()),
+      kunci: reconciledKunci,
+      pembahasan: cleanedPembahasan,
     };
 
     if (
@@ -696,6 +836,9 @@ app.post('/api/gemini/generate-image', async (req: Request, res: Response) => {
       soal = '',
       mataPelajaran = '',
       indikator = '',
+      type = 'PG',
+      kunci = '',
+      opsiPg,
       variationHint = '',
     } = req.body || {};
 
@@ -707,10 +850,31 @@ app.post('/api/gemini/generate-image', async (req: Request, res: Response) => {
       return;
     }
 
+    const typeVisualCue =
+      type === 'MENJODOHKAN'
+        ? 'Include crisp numbered callout labels (1, 2, 3, 4) pointing clearly to the distinct components to be matched.'
+        : type === 'JAWABAN_SINGKAT'
+        ? `Clearly mark the single unknown target element or value with a visible "?" label (representing answer: ${kunci || 'short answer'}).`
+        : type === 'ESAY'
+        ? 'Show rich multi-part or comparative visual details supporting step-by-step analytical explanation.'
+        : 'Provide clean labeled visual stimulus aligned strictly with the exact question and multiple-choice options.';
+
+    const optionText =
+      opsiPg && typeof opsiPg === 'object'
+        ? Object.entries(opsiPg as Record<string, string>)
+            .filter(([, val]) => String(val || '').trim().length > 0)
+            .map(([k, val]) => `${k}. ${val}`)
+            .join('; ')
+        : '';
+
     const ai = getGeminiClient();
     const promptParts = [
       cleanDesc ||
         `Create a clean educational school textbook illustration for ${mataPelajaran || 'science'} exam question: ${soal || indikator}`,
+      soal ? `Exact question context that the illustration MUST match 100%: "${soal}"` : '',
+      indikator ? `Question indicator: "${indikator}"` : '',
+      optionText ? `Options context: ${optionText}` : '',
+      typeVisualCue,
       'Style: crisp high-contrast educational textbook diagram/illustration, clean pure white background (#FFFFFF), neat readable numbered/lettered callout labels if specified, no watermark, no decorative border.',
       variationHint ? `Variation note: ${variationHint}` : '',
     ]
@@ -766,24 +930,49 @@ app.post('/api/gemini/regenerate-visual', async (req: Request, res: Response) =>
       indikator = '',
       soal = '',
       kunci = '',
+      opsiPg,
+      type = 'PG',
+      pasanganMenjodohkan = [],
       jenis_gambar,
       deskripsi_gambar = '',
     } = req.body || {};
 
     const ai = getGeminiClient();
 
+    const opsiLine =
+      type === 'PG' && opsiPg && typeof opsiPg === 'object'
+        ? `- Pilihan Jawaban PG: ${Object.entries(opsiPg as Record<string, string>)
+            .filter(([, val]) => String(val || '').trim().length > 0)
+            .map(([k, val]) => `${k}. ${val}`)
+            .join(' | ')}`
+        : '';
+
+    const typeVisualRule =
+      type === 'MENJODOHKAN'
+        ? `- Bentuk Soal: MENJODOHKAN. Visual WAJIB menampilkan bagian/baris/titik berlabel nomor 1, 2, 3, 4 yang sesuai dengan pernyataan kolom kiri (${Array.isArray(pasanganMenjodohkan) && pasanganMenjodohkan.length > 0 ? pasanganMenjodohkan.map((p: { premise?: string }, i: number) => `${i + 1}) ${p?.premise || ''}`).join('; ') : 'lihat soal'}).`
+        : type === 'JAWABAN_SINGKAT'
+        ? `- Bentuk Soal: JAWABAN_SINGKAT. Visual WAJIB menandai SATU sel/titik/besaran target dengan "?" yang jawabannya persis = "${kunci || 'jawaban singkat'}".`
+        : type === 'ESAY'
+        ? `- Bentuk Soal: ESAY. Visual menyajikan data multi-baris, grafik multi-fase, atau skema bertahap yang mendukung uraian analisis berlangkah.`
+        : `- Bentuk Soal: PG (Pilihan Ganda). Visual menyajikan data/grafik/tabel/diagram stimulus lengkap yang selaras dengan indikator dan kunci jawaban.`;
+
     const visualPlanResponse = await generateTextWithFallback(ai, (model) => ({
       model,
       contents: [
-        `Buat ulang komponen visual untuk butir soal berikut agar jelas, akurat, dan konsisten dengan kunci jawaban.`,
+        `Buat ulang komponen visual untuk butir soal berikut agar 100% COCOK dengan Indikator, Teks Soal, Pilihan Jawaban, dan Kunci Jawaban (jangan sampai gambar tidak sesuai soal!).`,
         `- Mata Pelajaran: ${mataPelajaran}`,
         `- Materi: ${materi}`,
         `- Indikator: ${indikator}`,
+        typeVisualRule,
         `- Teks Soal: ${soal}`,
+        opsiLine,
         `- Kunci Jawaban: ${kunci}`,
-        jenis_gambar === 'svg' || jenis_gambar === 'ai'
+        jenis_gambar === 'svg'
           ? `- Gunakan jenis_gambar: "${jenis_gambar}"`
+          : jenis_gambar === 'ai'
+          ? `- Gunakan jenis_gambar: "ai"`
           : `- Tentukan jenis_gambar ("svg" untuk grafik/tabel/geometri/rangkaian listrik, atau "ai" untuk ilustrasi/diagram biologi/peta/lainnya).`,
+        `- ATURAN KHUSUS GRAFIK (WAJIB DIPATUHI): Jika visual ini adalah GRAFIK (koordinat Kartesius, grafik fungsi, garis, parabola, diagram batang/garis, histogram), gambarlah secara TERPERINCI dan SESUAIKAN DENGAN SOAL agar soal tersebut DAPAT DIJAWAB DENGAN MUDAH! Untuk grafik Kartesius/fungsi, sumbu X dan Y wajib berpotongan di TITIK TENGAH 0 dengan tanda panah, garis kisi (grid), tick marks, angka skala lengkap di sumbu X dan Y mulai dari 0 (misal ..., -3, -2, -1, 0, 1, 2, 3, ...), serta titik dan garis putus-putus proyeksi ke angka sumbu yang ditanyakan pada soal (tanpa teks bertumpuk dengan angka skala)!`,
         deskripsi_gambar ? `- Deskripsi sebelumnya: ${deskripsi_gambar}` : '',
       ]
         .filter(Boolean)
@@ -791,8 +980,8 @@ app.post('/api/gemini/regenerate-visual', async (req: Request, res: Response) =>
       config: {
         systemInstruction:
           jenis_gambar === 'svg'
-            ? 'Keluarkan JSON dengan field jenis_gambar="svg", deskripsi_gambar (ringkas), dan kode_svg (WAJIB berisi kode SVG lengkap dan valid <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 320" width="520" height="320">...</svg> berlatar putih #ffffff, warna kontras tegas, label Unicode jelas tanpa tumpang tindih, dan DILARANG memakai LaTeX).'
-            : 'Keluarkan JSON dengan field jenis_gambar ("ai" atau "svg"), deskripsi_gambar (deskripsi sangat rinci bergaya buku pelajaran berlatar putih dengan nomor/label jelas), dan kode_svg (SVG lengkap valid berlatar putih #ffffff, warna kontras tegas, label Unicode jelas tanpa tumpang tindih, dan DILARANG memakai sintaks LaTeX seperti $ atau \\frac jika jenis_gambar="svg").',
+            ? 'Keluarkan JSON dengan field jenis_gambar="svg", deskripsi_gambar (ringkas), dan kode_svg (WAJIB berisi kode SVG lengkap dan valid <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 320" width="520" height="320">...</svg> berlatar putih #ffffff, warna kontras tegas, label Unicode jelas tanpa tumpang tindih; khusus GRAFIK wajib terperinci lengkap dengan angka skala mulai dari titik tengah 0, garis kisi, titik + garis putus-putus proyeksi ke angka jawaban di sumbu sehingga soal mudah dijawab langsung dari grafik; disesuaikan 100% dengan Bentuk Soal, dan DILARANG memakai LaTeX).'
+            : 'Keluarkan JSON dengan field jenis_gambar ("ai" atau "svg"), deskripsi_gambar (deskripsi sangat rinci bergaya buku pelajaran berlatar putih dengan nomor/label jelas yang sesuai Bentuk Soal), dan kode_svg (SVG lengkap valid berlatar putih #ffffff, warna kontras tegas, label Unicode jelas tanpa tumpang tindih; khusus GRAFIK wajib terperinci dengan angka skala mulai dari titik tengah 0, garis kisi, titik + garis putus-putus proyeksi ke angka jawaban di sumbu sehingga soal mudah dijawab langsung dari grafik; disesuaikan 100% dengan Bentuk Soal, dan DILARANG memakai sintaks LaTeX seperti $ atau \\frac jika jenis_gambar="svg").',
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -918,29 +1107,50 @@ app.post('/api/gemini/analyze-and-generate', async (req: Request, res: Response)
       })
       .join('\n\n');
 
-    const slotLines = questionSlots
-      .map(
-        (s: {
-          nomor?: number;
-          type?: string;
-          babId?: string;
-          namaBab?: string;
-          lingkupMateri?: string;
-          tujuanPembelajaran?: string;
-          levelKognitif?: string;
-          tingkatanSoal?: string;
-          bobot?: number;
-          useOptionE?: boolean;
-        }) =>
-          `- Nomor ${s.nomor}: Jenis=${s.type}${s.type === 'PG' ? (s.useOptionE !== false ? ' (5 opsi A-E)' : ' (4 opsi A-D)') : ''}, Bab="${s.namaBab || '-'}", Lingkup="${s.lingkupMateri || '-'}", TP="${s.tujuanPembelajaran || '-'}", Level=${s.levelKognitif || 'C3'} (${s.tingkatanSoal || 'MOTS'}), Bobot=${s.bobot ?? 1}`
-      )
+    type SlotInput = {
+      nomor?: number;
+      type?: string;
+      babId?: string;
+      namaBab?: string;
+      lingkupMateri?: string;
+      tujuanPembelajaran?: string;
+      indikator?: string;
+      hasManualIndikator?: boolean;
+      butuhGambar?: boolean;
+      levelKognitif?: string;
+      tingkatanSoal?: string;
+      bobot?: number;
+      useOptionE?: boolean;
+    };
+
+    const visualRegex = /\b(gambar|diagram|grafik|tabel|peta|skema|rangkaian|ilustrasi|kurva|bagan|histogram|denah|perhatikan\s+(?:gambar|tabel|grafik|diagram)|disajikan\s+(?:gambar|tabel|grafik|diagram)|figure|chart|graph|table|diagram)\b/i;
+
+    const slotByNomor = new Map<number, SlotInput>();
+    for (const s of questionSlots as SlotInput[]) {
+      if (Number(s?.nomor)) slotByNomor.set(Number(s.nomor), s);
+    }
+
+    const slotLines = (questionSlots as SlotInput[])
+      .map((s) => {
+        const slotNeedsImg = Boolean(s.butuhGambar || visualRegex.test(String(s.indikator || '')));
+        const indInfo = s.indikator
+          ? `, IndikatorAcuan="${s.indikator}"${s.hasManualIndikator ? ' [PATUHI PERSIS]' : ''}`
+          : '';
+        const visInfo = slotNeedsImg ? ', WAJIB_BERGAMBAR=true' : '';
+        return `- Nomor ${s.nomor}: Jenis=${s.type}${s.type === 'PG' ? (s.useOptionE !== false ? ' (5 opsi A-E)' : ' (4 opsi A-D)') : ''}, Bab="${s.namaBab || '-'}", Lingkup="${s.lingkupMateri || '-'}", TP="${s.tujuanPembelajaran || '-'}", Level=${s.levelKognitif || 'C3'} (${s.tingkatanSoal || 'MOTS'}), Bobot=${s.bobot ?? 1}${indInfo}${visInfo}`;
+      })
       .join('\n');
 
     const systemInstruction = `Pakar asesmen SMA (${kurikulum}). Buat pemetaan analisis, indikator ABCD, dan soal akurat secara ringkas.
 
 ATURAN:
-1. 1-TO-1: Tiap soal wajib sesuai nomor slot, Bab, Lingkup Materi, TP, & Level (C1-C6). Semua soal unik.
-2. INDIKATOR: Pola ABCD ("Disajikan ..., peserta didik dapat ... dengan tepat.").
+1. 1-TO-1: Tiap soal wajib sesuai nomor slot, Jenis soal, Bab, Lingkup Materi, TP, Level (C1-C6), dan IndikatorAcuan (jika disediakan!). Semua soal unik.
+2. INDIKATOR SINKRON BENTUK SOAL: Pola ABCD ("Disajikan ..., peserta didik dapat ... dengan benar.") yang WAJIB mencerminkan Jenis slot:
+   - PG: "... melalui pilihan A–E" (atau A–D bila 4 opsi).
+   - JAWABAN_SINGKAT: "... secara singkat dan tepat".
+   - MENJODOHKAN: "... memasangkan pernyataan/unsur kolom kiri dengan padanan kolom kanan secara tepat".
+   - ESAY: "... menguraikan langkah analisis/penyelesaian ... secara sistematis dan lengkap".
+   Jika butuhGambar=true atau slot bertanda WAJIB_BERGAMBAR=true, frasa "Disajikan ..." WAJIB menyebut media visualnya (misal "Disajikan tabel/grafik/diagram/gambar ...").
 3. BAHASA: ${
       isEnglishSubject
         ? 'MAPEL BAHASA INGGRIS: Seluruh rumusanSoal, opsi A-E, kunciSingkat, pasanganMenjodohkan, dan kunciEsai WAJIB 100% BAHASA INGGRIS SMA baku!'
@@ -952,9 +1162,10 @@ ATURAN:
         : 'Gunakan stimulus/kasus relevan.'
     }
 5. TANPA LATEX (tanpa $, $$, \\frac, \\sqrt, \\(). Pakai Unicode: x², x₁, √x, ½, ¾, ± × ÷ ≠ ≈ ≤ ≥ π θ α β γ Δ Σ ∫ ° ⇌ H₂O H₂SO₄ Fe³⁺.
-6. PENANDA VISUAL:
-   - Set "butuhGambar": true hanya jika soal/indikator meminta gambar, tabel, grafik, diagram, skema, kurva, peta, atau rangkaian; selain itu false.
-   - Jika butuhGambar=true: isi "jenisGambar" ("svg" untuk grafik/tabel/geometri/skema/rangkaian, atau "ai" untuk ilustrasi biologi/peta/eksperimen) dan "deskripsiGambar" (1 kalimat jelas untuk dirender).
+6. ATURAN MUTLAK KESESUAIAN GAMBAR & SOAL:
+   - Set "butuhGambar": true WAJIB bila slot bertanda WAJIB_BERGAMBAR=true ATAU bila indikator/rumusanSoal menyebut gambar, tabel, grafik, diagram, skema, kurva, peta, atau rangkaian; selain itu false.
+   - Jika suatu slot memiliki IndikatorAcuan bergambar (misal "Disajikan gambar lingkaran ..." atau "Disajikan tabel ..."), maka soal, opsi, kunci, pembahasan, dan "deskripsiGambar" WAJIB membahas dan menggambar objek/angka/label yang PERSIS SAMA dengan IndikatorAcuan tersebut (dilarang membuat soal lain atau gambar lain!).
+   - Jika butuhGambar=true: isi "jenisGambar" ("svg" untuk grafik/tabel/geometri/skema/rangkaian, atau "ai" untuk ilustrasi biologi/peta/eksperimen) dan "deskripsiGambar" rinci yang mencantumkan seluruh angka/label pada soal (untuk GRAFIK Kartesius/fungsi wajib menyertakan titik tengah 0, angka skala sumbu X & Y mulai dari 0 yang lengkap, serta garis bantu proyeksi agar soal mudah dijawab langsung dari pembacaan grafik; PG: stimulus data lengkap; JAWABAN_SINGKAT: tampilkan target "?" persis = kunciSingkat; MENJODOHKAN: tampilkan elemen berlabel nomor 1-4 yang cocok 1-ke-1 dengan pasanganMenjodohkan; ESAY: data multi-baris/multi-fase untuk uraian).
 7. LENGKAP & PADAT:
    - PG: 5 opsi ["A. ...","B. ...","C. ...","D. ...","E. ..."] (atau 4 jika diminta 4) & "kunciPg" 1 huruf.
    - JAWABAN_SINGKAT: "kunciSingkat" pasti & singkat.
@@ -1086,20 +1297,43 @@ ATURAN:
         jenisGambar?: string;
         deskripsiGambar?: string;
       }) => {
-        const butuhGambar = Boolean(item.butuhGambar);
+        const nomorVal = Number(item.nomor) || 0;
+        const slot = slotByNomor.get(nomorVal);
+        const indikatorVal =
+          slot?.hasManualIndikator && slot.indikator
+            ? slot.indikator
+            : stripLatexToUnicode(String(item.indikator || '').trim()) || slot?.indikator || '';
+        const rumusanVal = stripLatexToUnicode(String(item.rumusanSoal || '').trim());
+        const butuhGambar = Boolean(
+          item.butuhGambar ||
+            slot?.butuhGambar ||
+            visualRegex.test(`${indikatorVal} ${rumusanVal}`)
+        );
         const jenisGambar = butuhGambar
           ? item.jenisGambar === 'svg'
             ? 'svg'
             : 'ai'
           : undefined;
+        const cleanedOpsi = Array.isArray(item.opsi)
+          ? item.opsi.map((o) => stripLatexToUnicode(String(o || '').trim()))
+          : [];
+        const cleanedPembahasan = stripLatexToUnicode(String(item.pembahasan || '').trim());
+        const reconciledKunciPg =
+          cleanedOpsi.length > 0
+            ? reconcilePgKeyWithPembahasan(
+                cleanedOpsi,
+                String(item.kunciPg || 'A'),
+                cleanedPembahasan
+              )
+            : String(item.kunciPg || 'A').trim().toUpperCase().slice(0, 1) || 'A';
+        const rawDesc = stripLatexToUnicode(String(item.deskripsiGambar || '').trim());
+
         return {
-          nomor: Number(item.nomor) || 0,
-          indikator: stripLatexToUnicode(String(item.indikator || '').trim()),
-          rumusanSoal: stripLatexToUnicode(String(item.rumusanSoal || '').trim()),
-          opsi: Array.isArray(item.opsi)
-            ? item.opsi.map((o) => stripLatexToUnicode(String(o || '').trim()))
-            : [],
-          kunciPg: String(item.kunciPg || 'A').trim().toUpperCase().slice(0, 1) || 'A',
+          nomor: nomorVal,
+          indikator: indikatorVal,
+          rumusanSoal: rumusanVal,
+          opsi: cleanedOpsi,
+          kunciPg: reconciledKunciPg,
           kunciSingkat: stripLatexToUnicode(String(item.kunciSingkat || '').trim()),
           pasanganMenjodohkan: Array.isArray(item.pasanganMenjodohkan)
             ? item.pasanganMenjodohkan
@@ -1110,10 +1344,12 @@ ATURAN:
                 .filter((p) => p.premise.length > 0 || p.match.length > 0)
             : [],
           kunciEsai: stripLatexToUnicode(String(item.kunciEsai || '').trim()),
-          pembahasan: stripLatexToUnicode(String(item.pembahasan || '').trim()),
+          pembahasan: cleanedPembahasan,
           butuhGambar,
           jenisGambar,
-          deskripsiGambar: stripLatexToUnicode(String(item.deskripsiGambar || '').trim()),
+          deskripsiGambar:
+            rawDesc ||
+            (butuhGambar ? `Visual stimulus sesuai indikator: ${indikatorVal || rumusanVal}` : ''),
         };
       }
     );

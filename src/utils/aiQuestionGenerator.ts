@@ -6,14 +6,24 @@ import {
 } from '../types/exam';
 import {
   buildLocalAnalysisSummary,
+  doesIndikatorMismatchType,
   generateDefaultTujuanPembelajaran,
   generateSmartDraftContentForQuestion,
+  isPlaceholderIndikator,
+  syncIndikatorDenganBentukSoal,
 } from './autoFillAcuan';
 import {
   sanitizeSvgMarkup,
   svgStringToDataUrl,
 } from './imageHelpers';
 import { convertAsciiMathToUnicode } from './mathSymbols';
+import {
+  buildLocalSvgDiagram,
+  hasPreciseLocalGraphSpec,
+  indicatorRequiresImage,
+} from './visualHelpers';
+
+export { indicatorRequiresImage };
 
 class ApiHttpError extends Error {
   status: number;
@@ -40,117 +50,7 @@ function isBackendUnavailableError(err: unknown): boolean {
   );
 }
 
-function escapeXmlText(value: string): string {
-  return String(value || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-}
 
-function buildLocalSvgDiagram(
-  question: QuestionItem,
-  metadata: ExamMetadata
-): { kodeSvg: string; deskripsi: string } {
-  const combined = `${question.indikator || ''} ${question.rumusanSoal || ''} ${question.materi || ''}`.toLowerCase();
-  const titleText = escapeXmlText(
-    (question.namaBab || question.materi || metadata.mataPelajaran || 'Stimulus Visual').slice(0, 46)
-  );
-  const noLabel = `Soal No. ${question.nomor}`;
-
-  let inner = '';
-  let deskripsi = `Diagram visual ${question.materi || metadata.mataPelajaran} untuk soal nomor ${question.nomor}.`;
-
-  if (/tabel|data|frekuensi|nilai|statistik/i.test(combined)) {
-    deskripsi = `Tabel data ringkas materi ${question.materi || metadata.mataPelajaran} untuk soal nomor ${question.nomor}.`;
-    inner = `
-      <rect x="44" y="64" width="432" height="212" rx="8" fill="#f8fafc" stroke="#334155" stroke-width="2"/>
-      <rect x="44" y="64" width="432" height="42" rx="8" fill="#1e3a8a"/>
-      <line x1="168" y1="64" x2="168" y2="276" stroke="#cbd5e1" stroke-width="1.5"/>
-      <line x1="322" y1="64" x2="322" y2="276" stroke="#cbd5e1" stroke-width="1.5"/>
-      <line x1="44" y1="148" x2="476" y2="148" stroke="#cbd5e1" stroke-width="1.5"/>
-      <line x1="44" y1="191" x2="476" y2="191" stroke="#cbd5e1" stroke-width="1.5"/>
-      <line x1="44" y1="234" x2="476" y2="234" stroke="#cbd5e1" stroke-width="1.5"/>
-      <text x="106" y="90" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#ffffff">Kategori</text>
-      <text x="245" y="90" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#ffffff">Parameter / Nilai</text>
-      <text x="399" y="90" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#ffffff">Keterangan</text>
-      <text x="106" y="132" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#0f172a">Data A</text>
-      <text x="245" y="132" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1d4ed8">12</text>
-      <text x="399" y="132" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#475569">Kondisi Awal</text>
-      <text x="106" y="175" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#0f172a">Data B</text>
-      <text x="245" y="175" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1d4ed8">18</text>
-      <text x="399" y="175" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#475569">Peningkatan</text>
-      <text x="106" y="218" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#0f172a">Data C</text>
-      <text x="245" y="218" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1d4ed8">24</text>
-      <text x="399" y="218" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#475569">Puncak</text>
-      <text x="106" y="260" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#0f172a">Data D</text>
-      <text x="245" y="260" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1d4ed8">16</text>
-      <text x="399" y="260" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#475569">Stabil</text>
-    `;
-  } else if (/grafik|kurva|fungsi|koordinat|eksponen|logaritma|persamaan|garis/i.test(combined)) {
-    deskripsi = `Grafik koordinat Kartesius materi ${question.materi || metadata.mataPelajaran} untuk soal nomor ${question.nomor}.`;
-    inner = `
-      <line x1="70" y1="260" x2="465" y2="260" stroke="#0f172a" stroke-width="2"/>
-      <line x1="90" y1="58" x2="90" y2="280" stroke="#0f172a" stroke-width="2"/>
-      <line x1="90" y1="210" x2="455" y2="210" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4 4"/>
-      <line x1="90" y1="160" x2="455" y2="160" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4 4"/>
-      <line x1="90" y1="110" x2="455" y2="110" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4 4"/>
-      <path d="M 90 250 Q 220 225, 300 160 T 430 72" fill="none" stroke="#2563eb" stroke-width="3.5"/>
-      <circle cx="180" cy="215" r="5" fill="#dc2626"/>
-      <circle cx="300" cy="160" r="5" fill="#dc2626"/>
-      <circle cx="400" cy="95" r="5" fill="#dc2626"/>
-      <text x="468" y="264" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">x</text>
-      <text x="86" y="48" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">y</text>
-      <text x="180" y="236" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#334155">(x₁, y₁)</text>
-      <text x="300" y="148" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#334155">(x₂, y₂)</text>
-      <text x="400" y="84" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#334155">(x₃, y₃)</text>
-    `;
-  } else if (/segitiga|lingkaran|sudut|trigonometri|bangun|geometri|vektor|gaya|rangkaian/i.test(combined)) {
-    deskripsi = `Skema geometri/vektor materi ${question.materi || metadata.mataPelajaran} untuk soal nomor ${question.nomor}.`;
-    inner = `
-      <polygon points="120,255 390,255 120,95" fill="#eff6ff" stroke="#1d4ed8" stroke-width="2.5"/>
-      <rect x="120" y="235" width="20" height="20" fill="none" stroke="#1d4ed8" stroke-width="2"/>
-      <circle cx="120" cy="95" r="4" fill="#0f172a"/>
-      <circle cx="120" cy="255" r="4" fill="#0f172a"/>
-      <circle cx="390" cy="255" r="4" fill="#0f172a"/>
-      <text x="104" y="92" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="bold" fill="#0f172a">A</text>
-      <text x="102" y="268" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="bold" fill="#0f172a">B</text>
-      <text x="398" y="268" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="bold" fill="#0f172a">C</text>
-      <text x="255" y="276" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#334155">alas = 12 satuan</text>
-      <text x="82" y="180" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#334155">t = 9</text>
-      <text x="275" y="162" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1d4ed8">θ</text>
-    `;
-  } else {
-    inner = `
-      <rect x="44" y="124" width="122" height="76" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
-      <rect x="199" y="124" width="122" height="76" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
-      <rect x="354" y="124" width="122" height="76" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
-      <line x1="166" y1="162" x2="195" y2="162" stroke="#334155" stroke-width="2.5"/>
-      <polygon points="199,162 190,157 190,167" fill="#334155"/>
-      <line x1="321" y1="162" x2="350" y2="162" stroke="#334155" stroke-width="2.5"/>
-      <polygon points="354,162 345,157 345,167" fill="#334155"/>
-      <text x="105" y="156" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1e3a8a">1. Stimulus</text>
-      <text x="105" y="176" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#334155">Data / Fakta</text>
-      <text x="260" y="156" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#065f46">2. Proses</text>
-      <text x="260" y="176" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#334155">Analisis Konsep</text>
-      <text x="415" y="156" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#92400e">3. Simpulan</text>
-      <text x="415" y="176" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#334155">Hasil Evaluasi</text>
-    `;
-  }
-
-  const rawSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 320" width="520" height="320">
-    <rect x="0" y="0" width="520" height="320" fill="#ffffff"/>
-    <rect x="12" y="12" width="496" height="296" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
-    <text x="28" y="38" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">${escapeXmlText(noLabel)} · ${titleText}</text>
-    ${inner}
-  </svg>`;
-
-  return {
-    kodeSvg: sanitizeSvgMarkup(rawSvg),
-    deskripsi,
-  };
-}
 
 export function buildApiUrl(apiPath: string): string {
   const cleanPath = apiPath.replace(/^\/+/, '');
@@ -316,15 +216,7 @@ export async function postJsonApi<T>(
   throw lastError instanceof Error ? lastError : new Error(fallbackError);
 }
 
-export function indicatorRequiresImage(
-  indikator?: string,
-  rumusan?: string
-): boolean {
-  const combined = `${indikator || ''} ${rumusan || ''}`;
-  return /\b(gambar|diagram|grafik|tabel|peta|skema|rangkaian|ilustrasi|kurva|bagan|perhatikan gambar)\b/i.test(
-    combined
-  );
-}
+
 
 function parseAiOptionsToOpsiPg(
   opsi: string[],
@@ -371,6 +263,9 @@ export async function callGeminiImageEndpoint(params: {
   soal?: string;
   mataPelajaran?: string;
   indikator?: string;
+  type?: string;
+  kunci?: string;
+  opsiPg?: QuestionItem['opsiPg'];
   variationHint?: string;
 }): Promise<string> {
   const data = await postJsonApi<{ imageUrl?: string }>(
@@ -396,6 +291,11 @@ export async function generateAiQuestionWithVisual(
   patch: Partial<QuestionItem>;
   aiResponse: GeneratedQuestionAiResponse;
 }> {
+  const mustRequireImage = Boolean(
+    options?.forceImage ||
+      question.butuhGambar ||
+      indicatorRequiresImage(question.indikator, question.rumusanSoal)
+  );
   let data: GeneratedQuestionAiResponse & { error?: string };
   try {
     data = await postJsonApi<GeneratedQuestionAiResponse & { error?: string }>(
@@ -412,7 +312,7 @@ export async function generateAiQuestionWithVisual(
         tingkatanSoal: question.tingkatanSoal,
         type: question.type,
         useOptionE: question.useOptionE,
-        forceImage: Boolean(options?.forceImage),
+        forceImage: mustRequireImage,
         preferredVisualType: options?.preferredVisualType,
       },
       'Gagal membuat soal otomatis dengan Gemini.'
@@ -425,7 +325,7 @@ export async function generateAiQuestionWithVisual(
       question.tujuanPembelajaran ||
       generateDefaultTujuanPembelajaran(question, metadata);
     const localDraft = generateSmartDraftContentForQuestion(
-      { ...question, isAutoDraft: true },
+      { ...question, butuhGambar: mustRequireImage || question.butuhGambar, isAutoDraft: true },
       metadata,
       tp,
       true,
@@ -494,6 +394,7 @@ export async function generateAiQuestionWithVisual(
   const cleanSoal = convertAsciiMathToUnicode(data.soal || '') || question.rumusanSoal;
   const cleanKunci = convertAsciiMathToUnicode(data.kunci || '');
   const cleanPembahasan = convertAsciiMathToUnicode(data.pembahasan || '');
+  const cleanAiIndikator = convertAsciiMathToUnicode(data.indikator || '').trim();
 
   const patch: Partial<QuestionItem> = {
     rumusanSoal: cleanSoal,
@@ -513,18 +414,73 @@ export async function generateAiQuestionWithVisual(
     patch.kunciPg = extractPgKeyLetter(cleanKunci);
   } else if (question.type === 'JAWABAN_SINGKAT' && cleanKunci) {
     patch.kunciSingkat = cleanKunci;
+  } else if (
+    question.type === 'MENJODOHKAN' &&
+    Array.isArray(data.pasangan) &&
+    data.pasangan.length > 0
+  ) {
+    patch.pasanganMenjodohkan = data.pasangan.map((p, idx) => ({
+      id: `${question.id}_ai_p${idx + 1}`,
+      premise: convertAsciiMathToUnicode(String(p.premise || '').trim()),
+      match: convertAsciiMathToUnicode(String(p.match || '').trim()),
+    }));
   } else if (question.type === 'ESAY' && cleanKunci) {
     patch.kunciEsai = cleanKunci;
   }
 
-  if (data.butuh_gambar) {
+  const candidateQuestionForInd: QuestionItem = {
+    ...question,
+    ...patch,
+  };
+  if (!question.manualFields?.indikator) {
+    const rawIndCandidate = cleanAiIndikator || question.indikator;
+    if (
+      cleanAiIndikator ||
+      doesIndikatorMismatchType(rawIndCandidate, question.type) ||
+      (patch.butuhGambar && !indicatorRequiresImage(rawIndCandidate, cleanSoal))
+    ) {
+      patch.indikator = doesIndikatorMismatchType(rawIndCandidate, question.type) ||
+        (patch.butuhGambar && !indicatorRequiresImage(rawIndCandidate, cleanSoal))
+        ? syncIndikatorDenganBentukSoal(
+            rawIndCandidate,
+            candidateQuestionForInd,
+            metadata,
+            question.tujuanPembelajaran
+          )
+        : rawIndCandidate;
+    }
+  }
+
+  const effectiveIndikator = patch.indikator || question.indikator;
+  const effectiveQuestion: QuestionItem = {
+    ...candidateQuestionForInd,
+    indikator: effectiveIndikator,
+  };
+
+  const needsImageFinal = Boolean(
+    data.butuh_gambar ||
+      mustRequireImage ||
+      indicatorRequiresImage(effectiveIndikator, cleanSoal)
+  );
+  patch.butuhGambar = needsImageFinal;
+
+  if (needsImageFinal) {
     patch.gambarPosisi = 'atas';
-    if (data.jenis_gambar === 'svg' && data.kode_svg) {
+    if (data.jenis_gambar === 'svg' && hasPreciseLocalGraphSpec(effectiveQuestion)) {
+      const exactGraph = buildLocalSvgDiagram(effectiveQuestion, metadata);
+      patch.jenisGambar = 'svg';
+      patch.deskripsiGambar = exactGraph.deskripsi;
+      patch.kodeSvg = exactGraph.kodeSvg;
+      patch.gambarUrl = svgStringToDataUrl(exactGraph.kodeSvg);
+      patch.gambarKeterangan = `Grafik soal nomor ${question.nomor}`;
+    } else if (data.jenis_gambar === 'svg' && data.kode_svg) {
       const cleanSvg = sanitizeSvgMarkup(data.kode_svg);
-      patch.kodeSvg = cleanSvg;
-      patch.gambarUrl = svgStringToDataUrl(cleanSvg);
-      patch.gambarKeterangan =
-        data.deskripsi_gambar || `Diagram/Grafik soal nomor ${question.nomor}`;
+      if (cleanSvg) {
+        patch.kodeSvg = cleanSvg;
+        patch.gambarUrl = svgStringToDataUrl(cleanSvg);
+        patch.gambarKeterangan =
+          data.deskripsi_gambar || `Diagram/Grafik soal nomor ${question.nomor}`;
+      }
     } else if (data.jenis_gambar === 'ai') {
       const desc =
         data.deskripsi_gambar ||
@@ -534,44 +490,64 @@ export async function generateAiQuestionWithVisual(
           deskripsi_gambar: desc,
           soal: cleanSoal,
           mataPelajaran: metadata.mataPelajaran,
-          indikator: question.indikator,
+          indikator: effectiveIndikator,
+          type: question.type,
+          kunci: cleanKunci,
+          opsiPg: effectiveQuestion.opsiPg,
         });
         patch.kodeSvg = '';
         patch.gambarUrl = imageUrl;
         patch.gambarKeterangan = `Ilustrasi stimulus soal nomor ${question.nomor}`;
       } catch {
-        // Jika model gambar raster terkena batas kuota/lonjakan, fallback otomatis ke diagram vektor SVG Gemini
-        const svgPlan = await postJsonApi<{
-          deskripsi_gambar?: string;
-          kode_svg?: string;
-        }>(
-          '/api/gemini/regenerate-visual',
-          {
-            mataPelajaran: metadata.mataPelajaran,
-            materi: question.materi,
-            indikator: question.indikator,
-            soal: cleanSoal,
-            kunci: cleanKunci,
-            jenis_gambar: 'svg',
-            deskripsi_gambar: desc,
-          },
-          'Gagal membuat diagram SVG stimulus soal.'
-        );
-        if (svgPlan.kode_svg) {
-          const cleanSvg = sanitizeSvgMarkup(convertAsciiMathToUnicode(svgPlan.kode_svg));
-          if (cleanSvg) {
-            patch.jenisGambar = 'svg';
-            patch.kodeSvg = cleanSvg;
-            patch.gambarUrl = svgStringToDataUrl(cleanSvg);
-            patch.gambarKeterangan =
-              convertAsciiMathToUnicode(svgPlan.deskripsi_gambar || '') ||
-              `Diagram stimulus soal nomor ${question.nomor}`;
+        try {
+          const svgPlan = await postJsonApi<{
+            deskripsi_gambar?: string;
+            kode_svg?: string;
+          }>(
+            '/api/gemini/regenerate-visual',
+            {
+              mataPelajaran: metadata.mataPelajaran,
+              materi: question.materi,
+              indikator: effectiveIndikator,
+              soal: cleanSoal,
+              kunci: cleanKunci,
+              opsiPg: effectiveQuestion.opsiPg,
+              type: question.type,
+              pasanganMenjodohkan: effectiveQuestion.pasanganMenjodohkan,
+              jenis_gambar: 'svg',
+              deskripsi_gambar: desc,
+            },
+            'Gagal membuat diagram SVG stimulus soal.'
+          );
+          if (svgPlan.kode_svg) {
+            const cleanSvg = sanitizeSvgMarkup(convertAsciiMathToUnicode(svgPlan.kode_svg));
+            if (cleanSvg) {
+              patch.jenisGambar = 'svg';
+              patch.kodeSvg = cleanSvg;
+              patch.gambarUrl = svgStringToDataUrl(cleanSvg);
+              patch.gambarKeterangan =
+                convertAsciiMathToUnicode(svgPlan.deskripsi_gambar || '') ||
+                `Diagram stimulus soal nomor ${question.nomor}`;
+            }
           }
+        } catch {
+          // Ditangani oleh fallback SVG lokal di bawah
         }
       }
     }
+
+    if (!patch.gambarUrl && !patch.kodeSvg) {
+      const localSvg = buildLocalSvgDiagram(effectiveQuestion, metadata);
+      patch.jenisGambar = 'svg';
+      patch.deskripsiGambar = patch.deskripsiGambar || localSvg.deskripsi;
+      patch.kodeSvg = localSvg.kodeSvg;
+      patch.gambarUrl = svgStringToDataUrl(localSvg.kodeSvg);
+      patch.gambarKeterangan =
+        patch.gambarKeterangan || `Diagram/Skema soal nomor ${question.nomor}`;
+    }
   } else {
     patch.butuhGambar = false;
+    patch.jenisGambar = undefined;
     patch.kodeSvg = '';
     patch.gambarUrl = '';
     patch.gambarKeterangan = '';
@@ -612,7 +588,32 @@ async function regenerateQuestionImageFromServer(
     question.jenisGambar === 'svg' ||
     (Boolean(question.kodeSvg) && question.jenisGambar !== 'ai');
 
-  // Jika SVG, minta model menyusun ulang SVG yang akurat & konsisten dengan soal & kunci
+  const kunciText =
+    question.type === 'PG'
+      ? `${question.kunciPg}. ${question.opsiPg[question.kunciPg]}`
+      : question.type === 'MENJODOHKAN'
+      ? question.pasanganMenjodohkan
+          .map((p, idx) => `${idx + 1}. ${p.premise} → ${p.match}`)
+          .join('; ')
+      : question.kunciSingkat || question.kunciEsai;
+
+  // Jika visual berupa grafik dengan persamaan/koordinat/data numerik eksak, plot langsung dengan mesin SVG presisi
+  // agar posisi titik, kurva, titik tengah 0, angka skala sumbu, dan garis putus-putus proyeksi akurat 100%
+  if (question.jenisGambar !== 'ai' && hasPreciseLocalGraphSpec(question)) {
+    const exactGraph = buildLocalSvgDiagram(question, metadata);
+    return {
+      butuhGambar: true,
+      jenisGambar: 'svg',
+      deskripsiGambar: exactGraph.deskripsi,
+      kodeSvg: exactGraph.kodeSvg,
+      gambarUrl: svgStringToDataUrl(exactGraph.kodeSvg),
+      gambarPosisi: question.gambarPosisi || 'atas',
+      gambarKeterangan:
+        question.gambarKeterangan || `Grafik soal nomor ${question.nomor}`,
+    };
+  }
+
+  // Jika SVG, minta model menyusun ulang SVG yang akurat & konsisten dengan Bentuk Soal, indikator, soal & kunci
   if (isCurrentlySvg) {
     const planData = await postJsonApi<{
       jenis_gambar?: string;
@@ -625,10 +626,10 @@ async function regenerateQuestionImageFromServer(
         materi: question.materi,
         indikator: question.indikator,
         soal: question.rumusanSoal,
-        kunci:
-          question.type === 'PG'
-            ? `${question.kunciPg}. ${question.opsiPg[question.kunciPg]}`
-            : question.kunciSingkat || question.kunciEsai,
+        kunci: kunciText,
+        opsiPg: question.opsiPg,
+        type: question.type,
+        pasanganMenjodohkan: question.pasanganMenjodohkan,
         jenis_gambar: 'svg',
         deskripsi_gambar: question.deskripsiGambar,
       },
@@ -659,6 +660,9 @@ async function regenerateQuestionImageFromServer(
         soal: question.rumusanSoal,
         mataPelajaran: metadata.mataPelajaran,
         indikator: question.indikator,
+        type: question.type,
+        kunci: kunciText,
+        opsiPg: question.opsiPg,
         variationHint: `Buat versi visual baru yang lebih rapi dan jelas (${Date.now() % 1000}).`,
       });
       return {
@@ -687,10 +691,10 @@ async function regenerateQuestionImageFromServer(
       materi: question.materi,
       indikator: question.indikator,
       soal: question.rumusanSoal,
-      kunci:
-        question.type === 'PG'
-          ? `${question.kunciPg}. ${question.opsiPg[question.kunciPg]}`
-          : question.kunciSingkat || question.kunciEsai,
+      kunci: kunciText,
+      opsiPg: question.opsiPg,
+      type: question.type,
+      pasanganMenjodohkan: question.pasanganMenjodohkan,
       ...(question.jenisGambar === 'ai' && question.deskripsiGambar?.trim()
         ? { jenis_gambar: 'svg', deskripsi_gambar: question.deskripsiGambar }
         : {}),
@@ -723,6 +727,9 @@ async function regenerateQuestionImageFromServer(
       soal: question.rumusanSoal,
       mataPelajaran: metadata.mataPelajaran,
       indikator: question.indikator,
+      type: question.type,
+      kunci: kunciText,
+      opsiPg: question.opsiPg,
     });
 
     return {
@@ -746,10 +753,10 @@ async function regenerateQuestionImageFromServer(
         materi: question.materi,
         indikator: question.indikator,
         soal: question.rumusanSoal,
-        kunci:
-          question.type === 'PG'
-            ? `${question.kunciPg}. ${question.opsiPg[question.kunciPg]}`
-            : question.kunciSingkat || question.kunciEsai,
+        kunci: kunciText,
+        opsiPg: question.opsiPg,
+        type: question.type,
+        pasanganMenjodohkan: question.pasanganMenjodohkan,
         jenis_gambar: 'svg',
         deskripsi_gambar: desc,
       },
@@ -759,7 +766,17 @@ async function regenerateQuestionImageFromServer(
       convertAsciiMathToUnicode(svgFallback.kode_svg || '')
     );
     if (!cleanSvg) {
-      throw new Error('Gagal membuat visual soal otomatis. Silakan coba ulang atau upload gambar mandiri.');
+      const localSvg = buildLocalSvgDiagram(question, metadata);
+      return {
+        butuhGambar: true,
+        jenisGambar: 'svg',
+        deskripsiGambar: localSvg.deskripsi,
+        kodeSvg: localSvg.kodeSvg,
+        gambarUrl: svgStringToDataUrl(localSvg.kodeSvg),
+        gambarPosisi: question.gambarPosisi || 'atas',
+        gambarKeterangan:
+          question.gambarKeterangan || `Diagram/Skema soal nomor ${question.nomor}`,
+      };
     }
     return {
       butuhGambar: true,
@@ -856,6 +873,9 @@ export async function analyzeAndGenerateExamPackage(
         namaBab: matchedBab?.namaBab || q.namaBab || q.materi,
         lingkupMateri: matchedBab?.lingkupMateri || q.materi,
         tujuanPembelajaran: q.tujuanPembelajaran || '',
+        indikator: q.indikator && !isPlaceholderIndikator(q.indikator) ? q.indikator : '',
+        hasManualIndikator: Boolean(q.manualFields?.indikator),
+        butuhGambar: Boolean(q.butuhGambar || indicatorRequiresImage(q.indikator)),
         levelKognitif: q.levelKognitif,
         tingkatanSoal: q.tingkatanSoal,
         bobot: q.bobot,
@@ -996,16 +1016,23 @@ export async function analyzeAndGenerateExamPackage(
       return { ...draft, isAutoDraft: false };
     }
 
-    const cleanIndikator =
-      convertAsciiMathToUnicode(generated.indikator || '').trim() || q.indikator;
+    const rawIndikator = q.manualFields?.indikator && q.indikator?.trim()
+      ? q.indikator
+      : convertAsciiMathToUnicode(generated.indikator || '').trim() || q.indikator;
     const cleanRumusan =
       convertAsciiMathToUnicode(generated.rumusanSoal || '').trim() || q.rumusanSoal;
     const cleanPembahasan =
       convertAsciiMathToUnicode(generated.pembahasan || '').trim() || q.pembahasan;
 
+    const needsImg = Boolean(
+      generated.butuhGambar ||
+        q.butuhGambar ||
+        indicatorRequiresImage(rawIndikator, cleanRumusan)
+    );
+
     const nextQ: QuestionItem = {
       ...q,
-      indikator: cleanIndikator,
+      indikator: rawIndikator,
       rumusanSoal: cleanRumusan,
       pembahasan: cleanPembahasan,
       isAutoDraft: false,
@@ -1022,8 +1049,8 @@ export async function analyzeAndGenerateExamPackage(
       Array.isArray(generated.pasanganMenjodohkan) &&
       generated.pasanganMenjodohkan.length > 0
     ) {
-      nextQ.pasanganMenjodohkan = generated.pasanganMenjodohkan.map((p, idx) => ({
-        id: `${q.id}_ai_p${idx + 1}`,
+      nextQ.pasanganMenjodohkan = generated.pasanganMenjodohkan.map((p, pIdx) => ({
+        id: `${q.id}_ai_p${pIdx + 1}`,
         premise: convertAsciiMathToUnicode(String(p.premise || '').trim()),
         match: convertAsciiMathToUnicode(String(p.match || '').trim()),
       }));
@@ -1031,19 +1058,44 @@ export async function analyzeAndGenerateExamPackage(
       nextQ.kunciEsai = convertAsciiMathToUnicode(generated.kunciEsai.trim());
     }
 
-    if (generated.butuhGambar || indicatorRequiresImage(cleanIndikator, cleanRumusan)) {
+    if (needsImg) {
       nextQ.butuhGambar = true;
-      nextQ.jenisGambar = generated.jenisGambar === 'svg' ? 'svg' : 'ai';
-      nextQ.deskripsiGambar = convertAsciiMathToUnicode(generated.deskripsiGambar || '');
+      if (q.jenisGambar !== 'manual') {
+        nextQ.jenisGambar = generated.jenisGambar === 'svg' ? 'svg' : 'ai';
+        nextQ.deskripsiGambar = convertAsciiMathToUnicode(generated.deskripsiGambar || '');
+        nextQ.kodeSvg = '';
+        nextQ.gambarUrl = '';
+        nextQ.gambarKeterangan = '';
+      }
       nextQ.gambarPosisi = nextQ.gambarPosisi || 'atas';
+    } else if (q.jenisGambar !== 'manual') {
+      nextQ.butuhGambar = false;
+      nextQ.jenisGambar = undefined;
+      nextQ.deskripsiGambar = '';
+      nextQ.kodeSvg = '';
+      nextQ.gambarUrl = '';
+      nextQ.gambarKeterangan = '';
+    }
+
+    if (
+      !q.manualFields?.indikator &&
+      (doesIndikatorMismatchType(nextQ.indikator, nextQ.type) ||
+        (needsImg && !indicatorRequiresImage(nextQ.indikator, cleanRumusan)))
+    ) {
+      nextQ.indikator = syncIndikatorDenganBentukSoal(
+        nextQ.indikator,
+        nextQ,
+        metadata,
+        q.tujuanPembelajaran
+      );
     }
 
     return nextQ;
   });
 
-  // Render seluruh visual yang diminta soal (SVG tabel/grafik/skema & gambar AI) secara paralel
+  // Render seluruh visual yang diminta soal (SVG tabel/grafik/skema & gambar AI)
   const visualTargets = updatedQuestions.filter(
-    (q) => q.butuhGambar && !q.gambarUrl && !q.kodeSvg
+    (q) => q.butuhGambar && q.jenisGambar !== 'manual' && !q.gambarUrl && !q.kodeSvg
   );
   if (visualTargets.length > 0) {
     const visualPatches = new Map<string, Partial<QuestionItem>>();
@@ -1053,17 +1105,28 @@ export async function analyzeAndGenerateExamPackage(
           const patch = await regenerateQuestionImage(q, metadata);
           visualPatches.set(q.id, patch);
         } catch {
-          // Abaikan error visual individual agar paket soal teks tetap tersimpan; guru bisa buat ulang atau upload manual
+          // Fallback ke SVG lokal tipe-adaptif di bawah
         }
       }),
       1
     );
-    if (visualPatches.size > 0) {
-      updatedQuestions = updatedQuestions.map((q) => {
-        const patch = visualPatches.get(q.id);
-        return patch ? { ...q, ...patch } : q;
-      });
-    }
+    updatedQuestions = updatedQuestions.map((q) => {
+      const patch = visualPatches.get(q.id);
+      if (patch) return { ...q, ...patch };
+      if (q.butuhGambar && !q.gambarUrl && !q.kodeSvg) {
+        const localSvg = buildLocalSvgDiagram(q, metadata);
+        return {
+          ...q,
+          jenisGambar: 'svg' as const,
+          deskripsiGambar: q.deskripsiGambar || localSvg.deskripsi,
+          kodeSvg: localSvg.kodeSvg,
+          gambarUrl: svgStringToDataUrl(localSvg.kodeSvg),
+          gambarPosisi: q.gambarPosisi || ('atas' as const),
+          gambarKeterangan: `Diagram/Skema soal nomor ${q.nomor}`,
+        };
+      }
+      return q;
+    });
   }
 
   if (perBabNotes.length === 0) {
