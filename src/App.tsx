@@ -144,7 +144,8 @@ function loadStateForUser(username: string): ExamProjectState {
     );
     const cpAnalysis = analyzeCpForSubjectAndPhase(
       parsed.metadata.mataPelajaran || INITIAL_PROJECT_STATE.metadata.mataPelajaran,
-      smaGrade.fase
+      smaGrade.fase,
+      parsed.metadata.kelas
     );
     const kisiCols =
       Array.isArray(parsed.kisiKisiColumns) && parsed.kisiKisiColumns.length > 0

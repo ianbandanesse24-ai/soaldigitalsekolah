@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -159,8 +159,10 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
 
   const cpAnalysis = analyzeCpForSubjectAndPhase(
     metadata.mataPelajaran,
-    metadata.fase
+    metadata.fase,
+    metadata.kelas
   );
+
 
   const tingkatanPersentase =
     metadata.tingkatanPersentase || DEFAULT_TINGKATAN_PERSENTASE;
@@ -172,12 +174,17 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
     nextJenjang: string,
     subjectChanged: boolean
   ) => {
-    const analysis = analyzeCpForSubjectAndPhase(nextMataPelajaran, nextFase);
+    const analysis = analyzeCpForSubjectAndPhase(
+      nextMataPelajaran,
+      nextFase,
+      nextKelas
+    );
     const nextBabList = buildBabListFromCpAnalysis(
       analysis,
       babList,
       nextMataPelajaran,
-      nextFase
+      nextFase,
+      nextKelas
     );
     const nextTotal = nextBabList.reduce(
       (sum, b) => sum + Math.max(0, Number(b.jumlahSoal) || 0),
@@ -219,7 +226,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
 
     onSyncAll(nextMetadata, syncedQuestions);
     showTimedNotice(
-      `Sinkronisasi otomatis ${analysis.regulationShort}: ${nextBabList.length} Bab/Lingkup Materi & ${syncedQuestions.length} butir soal disesuaikan untuk ${nextMataPelajaran} (${nextFase}).`
+      `Sinkronisasi otomatis ${analysis.regulationShort}: ${nextBabList.length} Bab/Lingkup Materi & ${syncedQuestions.length} butir soal disesuaikan untuk ${nextMataPelajaran} (${nextKelas} · ${nextFase}).`
     );
   };
 
@@ -1183,7 +1190,8 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                     const nextVal = e.target.value;
                     const analysis = analyzeCpForSubjectAndPhase(
                       nextVal,
-                      metadata.fase
+                      metadata.fase,
+                      metadata.kelas
                     );
                     onUpdateMetadata({
                       ...metadata,
@@ -1550,7 +1558,8 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                     const nextVal = e.target.value;
                     const analysis = analyzeCpForSubjectAndPhase(
                       nextVal,
-                      metadata.fase
+                      metadata.fase,
+                      metadata.kelas
                     );
                     onUpdateMetadata({
                       ...metadata,

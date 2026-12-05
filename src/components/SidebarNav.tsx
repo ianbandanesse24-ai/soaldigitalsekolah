@@ -12,7 +12,6 @@ import {
   X,
 } from 'lucide-react';
 import { ActiveModule, ExamMetadata, QuestionItem } from '../types/exam';
-import { analyzeCpForSubjectAndPhase } from '../data/cpReferences';
 import { tierFromCognitiveLevel } from '../data/defaultExamData';
 
 interface SidebarNavProps {

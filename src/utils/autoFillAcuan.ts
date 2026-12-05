@@ -1856,6 +1856,12 @@ function buildDomainQuestionBlueprint(params: {
         subLower.includes('polinomial') ||
         subLower.includes('suku banyak') ||
         subLower.includes('transformasi') ||
+        subLower.includes('dimensi') ||
+        subLower.includes('ruang') ||
+        subLower.includes('kubus') ||
+        subLower.includes('balok') ||
+        subLower.includes('pencacahan') ||
+        subLower.includes('kombinatorika') ||
         subLower.includes('program linear');
 
       if (

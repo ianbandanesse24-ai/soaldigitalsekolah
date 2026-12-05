@@ -971,6 +971,117 @@ function getMathExtraPgBlueprint(
   variantIdx: number,
   indikator?: string
 ): CalculationBlueprint | null {
+  if (
+    focusText.includes('dimensi tiga') ||
+    focusText.includes('geometri ruang') ||
+    focusText.includes('kedudukan titik') ||
+    focusText.includes('jarak titik') ||
+    focusText.includes('kubus') ||
+    focusText.includes('balok') ||
+    focusText.includes('diagonal bidang') ||
+    focusText.includes('diagonal ruang')
+  ) {
+    const items = [
+      {
+        rumusan:
+          'Diketahui kubus ABCD.EFGH dengan panjang rusuk 8 cm. Jarak titik A ke titik C (panjang diagonal bidang AC) adalah ....',
+        correctOption: '8√2 cm',
+        distractors: ['8 cm', '8√3 cm', '16 cm', '4√2 cm'],
+        pembahasanHint: 'Panjang diagonal bidang kubus berusuk r adalah r√2, sehingga AC = 8√2 cm.',
+      },
+      {
+        rumusan:
+          'Diketahui kubus ABCD.EFGH dengan panjang rusuk 6 cm. Jarak titik A ke titik G (panjang diagonal ruang AG) adalah ....',
+        correctOption: '6√3 cm',
+        distractors: ['6√2 cm', '12 cm', '3√3 cm', '18 cm'],
+        pembahasanHint: 'Panjang diagonal ruang kubus berusuk r adalah r√3, sehingga AG = 6√3 cm.',
+      },
+      {
+        rumusan:
+          'Pada kubus ABCD.EFGH dengan rusuk 10 cm, titik P terletak tepat di tengah-tengah rusuk CG. Jarak titik A ke titik P adalah ....',
+        correctOption: '15 cm',
+        distractors: ['10√2 cm', '10√3 cm', '12 cm', '5√5 cm'],
+        pembahasanHint: 'AC = 10√2 cm, CP = 5 cm. Segitiga ACP siku-siku di C, sehingga AP = √(AC² + CP²) = √(200 + 25) = √225 = 15 cm.',
+      },
+      {
+        rumusan:
+          'Diketahui kubus ABCD.EFGH dengan rusuk 6 cm. Jarak titik B ke bidang ACGE adalah ....',
+        correctOption: '3√2 cm',
+        distractors: ['3 cm', '3√3 cm', '6√2 cm', '6 cm'],
+        pembahasanHint: 'Jarak titik B ke bidang ACGE sama dengan setengah panjang diagonal sisi BD = ½ × 6√2 = 3√2 cm.',
+      },
+      {
+        rumusan:
+          'Diketahui kubus ABCD.EFGH dengan rusuk 12 cm. Jarak titik E ke garis diagonal bidang BD adalah ....',
+        correctOption: '6√6 cm',
+        distractors: ['6√2 cm', '6√3 cm', '12√2 cm', '12√3 cm'],
+        pembahasanHint: 'Misalkan O titik tengah BD. EO = √(EA² + AO²) = √(12² + (6√2)²) = √(144 + 72) = √216 = 6√6 cm.',
+      },
+      {
+        rumusan:
+          'Balok KLMN.OPQR memiliki ukuran panjang KL = 12 cm, lebar LM = 9 cm, dan tinggi MQ = 8 cm. Panjang diagonal ruang KQ adalah ....',
+        correctOption: '17 cm',
+        distractors: ['15 cm', '19 cm', '20 cm', '25 cm'],
+        pembahasanHint: 'KQ = √(12² + 9² + 8²) = √(144 + 81 + 64) = √289 = 17 cm.',
+      },
+    ];
+    return pickByIndicator(items, variantIdx, indikator);
+  }
+
+  if (
+    focusText.includes('pencacahan') ||
+    focusText.includes('permutasi') ||
+    focusText.includes('kombinasi') ||
+    focusText.includes('faktorial') ||
+    focusText.includes('kombinatorika')
+  ) {
+    const items = [
+      {
+        rumusan:
+          'Dari 8 calon pengurus OSIS akan dipilih seorang ketua, sekretaris, dan bendahara. Banyak susunan pengurus berbeda yang mungkin terpilih adalah ....',
+        correctOption: '336 susunan',
+        distractors: ['56 susunan', '112 susunan', '256 susunan', '512 susunan'],
+        pembahasanHint: 'Memperhatikan urutan jabatan menggunakan permutasi: P(8, 3) = 8 × 7 × 6 = 336 susunan.',
+      },
+      {
+        rumusan:
+          'Dari 10 orang anggota tim relawan akan dipilih 4 orang untuk bertugas di posko bencana. Banyak cara pemilihan anggota tim tersebut adalah ....',
+        correctOption: '210 cara',
+        distractors: ['120 cara', '240 cara', '504 cara', '5.040 cara'],
+        pembahasanHint: 'Pemilihan tanpa memperhatikan urutan menggunakan kombinasi: C(10, 4) = (10 × 9 × 8 × 7) / (4 × 3 × 2 × 1) = 210 cara.',
+      },
+      {
+        rumusan:
+          'Dalam sebuah pertemuan, 6 orang peserta duduk melingkar mengelilingi meja bundar. Banyak susunan posisi duduk berbeda yang dapat terjadi adalah ....',
+        correctOption: '120 susunan',
+        distractors: ['24 susunan', '60 susunan', '720 susunan', '360 susunan'],
+        pembahasanHint: 'Permutasi siklis: Ps = (n − 1)! = (6 − 1)! = 5! = 5 × 4 × 3 × 2 × 1 = 120 susunan.',
+      },
+      {
+        rumusan:
+          'Tersedia angka-angka 2, 3, 4, 5, 6, 7. Dari angka tersebut akan disusun bilangan ratusan ganjil tanpa ada angka berulang. Banyak bilangan yang dapat terbentuk adalah ....',
+        correctOption: '60 bilangan',
+        distractors: ['40 bilangan', '50 bilangan', '72 bilangan', '120 bilangan'],
+        pembahasanHint: 'Angka satuan harus ganjil (3, 5, 7) ada 3 pilihan. Ratusan ada 5 pilihan, puluhan ada 4 pilihan. Total = 3 × 5 × 4 = 60 bilangan.',
+      },
+      {
+        rumusan:
+          'Dari 6 siswa putra dan 4 siswa putri akan dibentuk tim cerdas cermat yang beranggotakan 2 siswa putra dan 1 siswa putri. Banyak cara pembentukan tim tersebut adalah ....',
+        correctOption: '60 cara',
+        distractors: ['30 cara', '40 cara', '80 cara', '120 cara'],
+        pembahasanHint: 'C(6, 2) × C(4, 1) = 15 × 4 = 60 cara.',
+      },
+      {
+        rumusan:
+          'Banyak kata 4 huruf berbeda yang dapat disusun dari huruf-huruf pembentuk kata "CERMAT" tanpa pengulangan huruf adalah ....',
+        correctOption: '360 kata',
+        distractors: ['120 kata', '240 kata', '720 kata', '24 kata'],
+        pembahasanHint: 'Kata CERMAT terdiri atas 6 huruf berbeda. P(6, 4) = 6 × 5 × 4 × 3 = 360 kata.',
+      },
+    ];
+    return pickByIndicator(items, variantIdx, indikator);
+  }
+
   if (focusText.includes('lingkaran') || focusText.includes('busur') || focusText.includes('juring') || focusText.includes('singgung')) {
     const items = [
       {
@@ -1345,6 +1456,41 @@ function getMathNonPgBlueprint(
 ): CalculationBlueprint {
   // Jawaban Singkat Hitungan Matematika
   if (type === 'JAWABAN_SINGKAT') {
+    if (
+      focusText.includes('dimensi tiga') ||
+      focusText.includes('geometri ruang') ||
+      focusText.includes('jarak titik') ||
+      focusText.includes('kubus') ||
+      focusText.includes('balok')
+    ) {
+      return pickByIndicator(
+        [
+          { rumusan: 'Diketahui kubus ABCD.EFGH dengan rusuk 6 cm. Berapakah panjang diagonal bidang AC?', kunciSingkat: '6√2 cm', pembahasanHint: 'r√2 = 6√2 cm.' },
+          { rumusan: 'Diketahui kubus ABCD.EFGH dengan rusuk 8 cm. Berapakah panjang diagonal ruang AG?', kunciSingkat: '8√3 cm', pembahasanHint: 'r√3 = 8√3 cm.' },
+          { rumusan: 'Pada balok berukuran 8 cm × 6 cm × 24 cm, berapakah panjang diagonal ruangnya?', kunciSingkat: '26 cm', pembahasanHint: '√(64 + 36 + 576) = √676 = 26 cm.' },
+          { rumusan: 'Kubus ABCD.EFGH memiliki rusuk 4 cm. Berapakah jarak titik B ke bidang ACGE?', kunciSingkat: '2√2 cm', pembahasanHint: '½ × 4√2 = 2√2 cm.' },
+        ],
+        variantIdx,
+        indikator
+      );
+    }
+    if (
+      focusText.includes('pencacahan') ||
+      focusText.includes('permutasi') ||
+      focusText.includes('kombinasi') ||
+      focusText.includes('kombinatorika')
+    ) {
+      return pickByIndicator(
+        [
+          { rumusan: 'Hitunglah nilai kombinasi C(7, 3)!', kunciSingkat: '35', pembahasanHint: '(7 × 6 × 5) ÷ 6 = 35.' },
+          { rumusan: 'Hitunglah nilai permutasi P(6, 2)!', kunciSingkat: '30', pembahasanHint: '6 × 5 = 30.' },
+          { rumusan: 'Berapa banyak susunan duduk melingkar untuk 5 orang di meja bundar?', kunciSingkat: '24 susunan', pembahasanHint: '(5 − 1)! = 4! = 24.' },
+          { rumusan: 'Dari 5 siswa akan dipilih 3 orang delegasi. Ada berapa banyak cara pemilihan tersebut?', kunciSingkat: '10 cara', pembahasanHint: 'C(5, 3) = 10 cara.' },
+        ],
+        variantIdx,
+        indikator
+      );
+    }
     if (focusText.includes('logaritma')) {
       return pickByIndicator(
         [
@@ -1510,6 +1656,38 @@ function getMathNonPgBlueprint(
         pembahasanHint: '½+½=1; √3 × ½√3 = 3/2 = 1,5; 1+1=2.',
       };
     }
+    if (
+      focusText.includes('dimensi tiga') ||
+      focusText.includes('geometri ruang') ||
+      focusText.includes('kubus') ||
+      focusText.includes('balok')
+    ) {
+      return {
+        rumusan: 'Pasangkanlah konsep geometri ruang pada kubus rusuk 6 cm di kolom kiri dengan nilai panjang yang tepat di kolom kanan!',
+        pairs: [
+          { premise: 'Panjang diagonal bidang AC', match: '6√2 cm' },
+          { premise: 'Panjang diagonal ruang AG', match: '6√3 cm' },
+          { premise: 'Jarak titik A ke bidang BDHF', match: '3√2 cm' },
+        ],
+        pembahasanHint: 'AC = r√2 = 6√2 cm; AG = r√3 = 6√3 cm; jarak ke BDHF = ½ AC = 3√2 cm.',
+      };
+    }
+    if (
+      focusText.includes('pencacahan') ||
+      focusText.includes('permutasi') ||
+      focusText.includes('kombinasi') ||
+      focusText.includes('peluang')
+    ) {
+      return {
+        rumusan: 'Pasangkanlah persoalan kombinatorika dan peluang di kolom kiri dengan hasil perhitungannya di kolom kanan!',
+        pairs: [
+          { premise: 'Nilai kombinasi C(6, 2)', match: '15' },
+          { premise: 'Nilai permutasi P(5, 2)', match: '20' },
+          { premise: 'Banyak cara duduk melingkar 4 orang', match: '6 susunan' },
+        ],
+        pembahasanHint: 'C(6, 2) = 15; P(5, 2) = 20; (4 − 1)! = 6.',
+      };
+    }
     return pickByIndicator(
       [
         {
@@ -1629,6 +1807,74 @@ function getMathNonPgBlueprint(
             'Menentukan tan A = 6/8 = 3/4',
           ],
           pembahasanHint: 'AC = 10 cm; sin A = 3/5, cos A = 4/5, tan A = 3/4.',
+        },
+      ],
+      variantIdx,
+      indikator
+    );
+  }
+  if (
+    focusText.includes('dimensi tiga') ||
+    focusText.includes('geometri ruang') ||
+    focusText.includes('jarak titik') ||
+    focusText.includes('kubus') ||
+    focusText.includes('balok')
+  ) {
+    return pickByIndicator(
+      [
+        {
+          rumusan:
+            'Diketahui kubus ABCD.EFGH dengan panjang rusuk 8 cm. Titik P adalah titik potong diagonal bidang alas AC dan BD. Hitunglah jarak titik E ke titik P serta jarak titik P ke garis diagonal bidang EG disertai langkah perhitungannya!',
+          kunciEsaiSteps: [
+            'Menghitung panjang diagonal AC = 8√2 cm dan AP = ½(8√2) = 4√2 cm',
+            'Menghitung jarak E ke P menggunakan segitiga siku-siku EAP: EP = √(EA² + AP²) = √(64 + 32) = √96 = 4√6 cm',
+            'Menghitung jarak titik P ke garis EG yang sama dengan rusuk tegak kubus = 8 cm',
+          ],
+          pembahasanHint: 'Jarak titik E ke titik P adalah 4√6 cm dan jarak titik P ke garis EG adalah 8 cm.',
+        },
+        {
+          rumusan:
+            'Sebuah balok ABCD.EFGH memiliki panjang AB = 8 cm, lebar BC = 6 cm, dan tinggi CG = 5 cm. Hitunglah panjang diagonal bidang alas AC dan panjang diagonal ruang AG balok tersebut!',
+          kunciEsaiSteps: [
+            'Menghitung diagonal bidang alas: AC = √(AB² + BC²) = √(64 + 36) = √100 = 10 cm',
+            'Menghitung diagonal ruang balok: AG = √(AC² + CG²) = √(100 + 25) = √125 = 5√5 cm',
+            'Menyimpulkan hasil akhir AC = 10 cm dan AG = 5√5 cm',
+          ],
+          pembahasanHint: 'AC = 10 cm dan AG = 5√5 cm.',
+        },
+      ],
+      variantIdx,
+      indikator
+    );
+  }
+
+  if (
+    focusText.includes('pencacahan') ||
+    focusText.includes('permutasi') ||
+    focusText.includes('kombinasi') ||
+    focusText.includes('peluang')
+  ) {
+    return pickByIndicator(
+      [
+        {
+          rumusan:
+            'Dari 7 calon siswa berprestasi akan dipilih 3 orang sebagai delegasi olimpiade sains tanpa membedakan peringkat. Tentukan banyak cara pemilihan delegasi tersebut dan tuliskan rumus kombinasi yang digunakan!',
+          kunciEsaiSteps: [
+            'Mengidentifikasi masalah kombinasi: n = 7 dan r = 3',
+            'Menghitung: C(7, 3) = 7! / (3! × 4!) = (7 × 6 × 5) / (3 × 2 × 1)',
+            'Menuliskan hasil akhir banyak cara pemilihan delegasi = 35 cara',
+          ],
+          pembahasanHint: 'Banyak cara pemilihan delegasi adalah 35 cara.',
+        },
+        {
+          rumusan:
+            'Dalam sebuah kotak terdapat 6 kelereng merah dan 4 kelereng putih. Jika diambil 2 kelereng satu per satu tanpa pengembalian, hitunglah peluang terambil kelereng pertama merah dan kelereng kedua putih!',
+          kunciEsaiSteps: [
+            'Menghitung peluang kelereng pertama merah: P(M₁) = 6/10 = 3/5',
+            'Menghitung peluang kelereng kedua putih bersyarat: P(P₂|M₁) = 4/9',
+            'Menghitung peluang gabungan: P = (6/10) × (4/9) = 24/90 = 4/15',
+          ],
+          pembahasanHint: 'Peluang terambil pertama merah dan kedua putih adalah 4/15.',
         },
       ],
       variantIdx,

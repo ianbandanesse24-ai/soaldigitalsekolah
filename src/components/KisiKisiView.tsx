@@ -221,8 +221,11 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
 
   const cpReg =
     metadata.cpAcuanRegulasi ||
-    analyzeCpForSubjectAndPhase(metadata.mataPelajaran, metadata.fase)
-      .regulationFull;
+    analyzeCpForSubjectAndPhase(
+      metadata.mataPelajaran,
+      metadata.fase,
+      metadata.kelas
+    ).regulationFull;
 
   const handleExportPdf = async () => {
     setExportError(null);

@@ -1257,7 +1257,8 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
               {
                 analyzeCpForSubjectAndPhase(
                   metadata.mataPelajaran,
-                  metadata.fase
+                  metadata.fase,
+                  metadata.kelas
                 ).regulationShort
               }
             </p>

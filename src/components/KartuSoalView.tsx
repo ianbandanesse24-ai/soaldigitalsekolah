@@ -700,7 +700,8 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                   {metadata.cpAcuanRegulasi ||
                     analyzeCpForSubjectAndPhase(
                       metadata.mataPelajaran,
-                      metadata.fase
+                      metadata.fase,
+                      metadata.kelas
                     ).regulationFull}
                 </p>
               </div>
