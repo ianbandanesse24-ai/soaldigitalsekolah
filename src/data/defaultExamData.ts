@@ -883,6 +883,7 @@ export const INITIAL_METADATA: ExamMetadata = {
   },
   petunjukUmum:
     '1. Berdoalah sebelum mengerjakan asesmen.\n2. Tuliskan identitas diri pada lembar jawaban yang tersedia.\n3. Bacalah setiap stimulus permasalahan secara mendalam sebelum menjawab.\n4. Periksa kembali jawaban sebelum diserahkan kepada pengawas.',
+  enableCodeExecution: true,
 };
 
 export const INITIAL_QUESTIONS: QuestionItem[] = redistributeBobotTotal100(

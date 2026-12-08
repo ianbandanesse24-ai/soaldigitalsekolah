@@ -5,7 +5,7 @@ interface QuestionVisualDisplayProps {
   questionNumber: number;
   gambarUrl?: string;
   kodeSvg?: string;
-  jenisGambar?: 'ai' | 'svg' | 'manual';
+  jenisGambar?: 'ai' | 'svg' | 'manual' | 'matplotlib';
   gambarKeterangan?: string;
   className?: string;
 }
@@ -29,7 +29,7 @@ export const QuestionVisualDisplay: React.FC<QuestionVisualDisplayProps> = ({
 
   return (
     <div
-      className={`my-2 max-w-md rounded-lg border border-slate-200 bg-white p-2.5 ${className}`}
+      className={`my-2.5 max-w-md rounded-2xl border border-slate-200/80 bg-white p-3 print:rounded-none print:border-slate-300 ${className}`}
     >
       {cleanSvg ? (
         <div
@@ -40,7 +40,7 @@ export const QuestionVisualDisplay: React.FC<QuestionVisualDisplayProps> = ({
         <img
           src={gambarUrl}
           alt={gambarKeterangan || `Gambar soal ${questionNumber}`}
-          className="mx-auto max-h-56 w-auto max-w-full rounded object-contain"
+          className="mx-auto max-h-56 w-auto max-w-full rounded-xl object-contain"
         />
       )}
       {gambarKeterangan && (

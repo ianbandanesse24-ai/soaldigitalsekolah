@@ -432,7 +432,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                   onResetDefault();
                   setResetConfirmOpen(false);
                 }}
-                className="flex-1 rounded-xl bg-rose-600 py-2 text-xs font-bold text-white hover:bg-rose-700"
+                className="flex-1 rounded-xl bg-[#E05D44] py-2 text-xs font-bold text-white hover:bg-[#c94c34] transition-colors"
               >
                 Ya, Muat Ulang
               </button>

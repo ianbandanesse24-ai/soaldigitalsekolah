@@ -93,12 +93,14 @@ export interface QuestionItem {
   pembahasan: string;
   catatanTelaah: string;
   butuhGambar?: boolean;
-  jenisGambar?: 'ai' | 'svg' | 'manual';
+  jenisGambar?: 'ai' | 'svg' | 'manual' | 'matplotlib';
   deskripsiGambar?: string;
   kodeSvg?: string;
   gambarUrl?: string;
   gambarKeterangan?: string;
   gambarPosisi?: 'atas' | 'bawah';
+  codeExecutionPython?: string;
+  codeExecutionOutput?: string;
   customFields?: Record<string, string>;
   isAutoDraft?: boolean;
   manualFields?: QuestionManualFields;
@@ -131,6 +133,7 @@ export interface ExamMetadata {
   jumlahTotalSoal: number;
   komposisi: Record<QuestionType, number>;
   petunjukUmum: string;
+  enableCodeExecution?: boolean;
   lastAnalysisSummary?: ExamAnalysisSummary;
 }
 

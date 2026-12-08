@@ -713,9 +713,9 @@ export default function App() {
   const isBobot100 = totalBobot === 100;
 
   return (
-    <div className="min-h-screen bg-[#D6DADE] p-2 sm:p-4 lg:p-6 flex flex-col justify-center items-center print:bg-white print:p-0 selection:bg-[#7BAE99]/30">
+    <div className="min-h-screen bg-[#D6DADE] p-0 sm:p-4 lg:p-6 flex flex-col justify-center items-center print:bg-white print:p-0 selection:bg-[#7BAE99]/30">
       {/* Outer Application Frame matching Halo Lab aesthetic */}
-      <div className="w-full max-w-[1480px] bg-white rounded-3xl sm:rounded-[32px] shadow-2xl shadow-slate-400/25 border border-slate-300/70 overflow-hidden flex flex-col lg:flex-row print:rounded-none print:shadow-none print:border-none print:max-w-none min-h-[92vh]">
+      <div className="w-full max-w-[1480px] bg-white rounded-none sm:rounded-[32px] shadow-2xl shadow-slate-400/25 sm:border sm:border-slate-300/70 overflow-hidden flex flex-col lg:flex-row print:rounded-none print:shadow-none print:border-none print:max-w-none min-h-screen sm:min-h-[92vh]">
         {/* Left Dark Sidebar Component */}
         <SidebarNav
           activeModule={activeModule}
@@ -860,7 +860,7 @@ export default function App() {
                       <div className="flex items-start gap-2.5 rounded-xl bg-slate-50 p-2.5">
                         <CheckCircle2
                           className={`h-4 w-4 shrink-0 mt-0.5 ${
-                            isBobot100 ? 'text-emerald-600' : 'text-amber-500'
+                            isBobot100 ? 'text-[#3D6E59]' : 'text-[#E05D44]'
                           }`}
                         />
                         <div className="flex-1">
@@ -874,7 +874,7 @@ export default function App() {
                       </div>
 
                       <div className="flex items-start gap-2.5 rounded-xl bg-slate-50 p-2.5">
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                        <CheckCircle2 className="h-4 w-4 text-[#3D6E59] shrink-0 mt-0.5" />
                         <div className="flex-1">
                           <span className="font-semibold text-slate-900 block">
                             Pemisahan Kurikulum Fase F
@@ -886,7 +886,7 @@ export default function App() {
                       </div>
 
                       <div className="flex items-start gap-2.5 rounded-xl bg-slate-50 p-2.5">
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                        <CheckCircle2 className="h-4 w-4 text-[#3D6E59] shrink-0 mt-0.5" />
                         <div className="flex-1">
                           <span className="font-semibold text-slate-900 block">
                             Visual & Diagram SVG
@@ -941,7 +941,7 @@ export default function App() {
                       }}
                       className="flex w-full items-center gap-2 rounded-xl px-3 py-2 hover:bg-slate-100 transition-colors text-left"
                     >
-                      <Download className="h-3.5 w-3.5 text-sky-600" />
+                      <Download className="h-3.5 w-3.5 text-[#524E92]" />
                       <span>Unduh File JSON</span>
                     </button>
                     <button
@@ -952,7 +952,7 @@ export default function App() {
                       }}
                       className="flex w-full items-center gap-2 rounded-xl px-3 py-2 hover:bg-slate-100 transition-colors text-left"
                     >
-                      <FileText className="h-3.5 w-3.5 text-emerald-600" />
+                      <FileText className="h-3.5 w-3.5 text-[#3D6E59]" />
                       <span>Lihat Kumpulan Soal</span>
                     </button>
                   </div>
@@ -965,7 +965,7 @@ export default function App() {
                 onClick={handleManualSave}
                 className={`flex items-center gap-1.5 rounded-xl px-4 sm:px-5 py-2 text-xs font-bold transition-all shadow-sm ${
                   saveFeedback
-                    ? 'bg-emerald-600 text-white'
+                    ? 'bg-[#3D6E59] text-white'
                     : 'bg-[#7BAE99] hover:bg-[#6FA08C] text-white active:scale-95'
                 }`}
               >
@@ -999,16 +999,16 @@ export default function App() {
           )}
 
           {/* Main Body Viewport */}
-          <div className="flex-1 p-4 sm:p-8 overflow-y-auto space-y-6">
-            {/* Halo Lab Style: "Manage your folders" Section with Horizontal Cards Deck */}
-            <div className="space-y-4">
+          <div className="flex-1 p-3 sm:p-6 lg:p-8 overflow-y-auto space-y-6 print:p-0 print:overflow-visible print:bg-white">
+            {/* Halo Lab Style: Kelola Modul & Folder Soal with Horizontal Cards Deck */}
+            <div className="no-print space-y-4">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
-                    Manage your folders
+                    Kelola Modul &amp; Folder Soal
                   </h2>
                   <p className="mt-1 text-xs sm:text-sm text-slate-500 max-w-xl">
-                    Create folders to sort files and have quick access to documents · Kelola bab, kisi-kisi, dan kartu soal ujian resmi.
+                    Akses cepat pengaturan Bab, format Kisi-Kisi, Kartu Soal bergambar, dan Naskah Siap Cetak.
                   </p>
                 </div>
 
@@ -1170,12 +1170,12 @@ export default function App() {
 
             {/* Halo Lab Style: Storage & Last File Widgets (Collapsible Bento) */}
             {showDashboardDeck && (
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
+              <div className="no-print grid grid-cols-1 md:grid-cols-12 gap-5">
                 {/* Left Card: Storage Donut Chart Widget (5 cols) */}
-                <div className="md:col-span-5 rounded-3xl bg-white p-5 border border-slate-200/80 shadow-xs flex flex-col justify-between">
+                <div className="md:col-span-5 rounded-3xl bg-white p-5 sm:p-6 border border-slate-200/80 shadow-xs flex flex-col justify-between">
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                     <h3 className="text-sm font-extrabold text-slate-900 tracking-tight">
-                      Storage & Distribusi
+                      Distribusi &amp; Bobot Soal
                     </h3>
                     <span className="text-xs text-slate-400 font-mono">
                       {totalBobot}/100 Bobot
@@ -1359,14 +1359,14 @@ export default function App() {
             {importError && (
               <div
                 role="alert"
-                className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-800"
+                className="no-print rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-800"
               >
                 {importError}
               </div>
             )}
 
             {/* Main Interactive Workspaces */}
-            <main className="rounded-3xl bg-white p-5 sm:p-7 border border-slate-200/80 shadow-xs">
+            <main className="space-y-6 print:p-0">
               {activeModule === 'data_soal' && (
                 <DataSoalView
                   metadata={project.metadata}

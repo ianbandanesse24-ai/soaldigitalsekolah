@@ -22,6 +22,7 @@ import {
 import {
   measureImageForPdf,
   resolveQuestionImageForExport,
+  sanitizeSvgMarkup,
 } from './imageHelpers';
 
 export function resolveQuestionFieldValue(
@@ -1760,4 +1761,476 @@ export function escapeHtml(str: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/\n/g, '<br/>');
+}
+
+export async function downloadKumpulanSoalHtmlA4(
+  metadata: ExamMetadata,
+  questions: QuestionItem[],
+  options: {
+    groupByType: boolean;
+    showAnswerKey: boolean;
+    showStudentHeader: boolean;
+    showTierLabel?: boolean;
+  }
+): Promise<void> {
+  const sectionMeta: {
+    type: QuestionType;
+    roman: string;
+    title: string;
+    instruction: string;
+  }[] = [
+    {
+      type: 'PG',
+      roman: 'I',
+      title: 'PILIHAN GANDA',
+      instruction: 'Pilihlah satu jawaban yang paling tepat (A, B, C, D, atau E).',
+    },
+    {
+      type: 'JAWABAN_SINGKAT',
+      roman: 'II',
+      title: 'JAWABAN SINGKAT',
+      instruction: 'Isilah titik-titik di bawah ini dengan jawaban yang singkat dan tepat.',
+    },
+    {
+      type: 'MENJODOHKAN',
+      roman: 'III',
+      title: 'MENJODOHKAN',
+      instruction:
+        'Pasangkan pernyataan pada kolom sebelah kiri dengan pilihan jawaban yang tepat pada kolom sebelah kanan.',
+    },
+    {
+      type: 'ESAY',
+      roman: 'IV',
+      title: 'URAIAN / ESAI',
+      instruction: 'Jawablah pertanyaan berikut ini dengan jelas, runtut, dan lengkap.',
+    },
+  ];
+
+  const renderVisualHtml = async (q: QuestionItem, displayNo: number): Promise<string> => {
+    const cleanSvg =
+      q.kodeSvg && (q.jenisGambar === 'svg' || !q.gambarUrl)
+        ? sanitizeSvgMarkup(q.kodeSvg)
+        : '';
+    if (cleanSvg) {
+      return `<div class="visual-box">${cleanSvg}${
+        q.gambarKeterangan?.trim()
+          ? `<div class="visual-caption">${escapeHtml(q.gambarKeterangan.trim())}</div>`
+          : ''
+      }</div>`;
+    }
+    const resolved = await resolveQuestionImageForExport(q);
+    if (!resolved) return '';
+    return `<div class="visual-box"><img src="${resolved}" alt="Visual Soal ${displayNo}" />${
+      q.gambarKeterangan?.trim()
+        ? `<div class="visual-caption">${escapeHtml(q.gambarKeterangan.trim())}</div>`
+        : ''
+    }</div>`;
+  };
+
+  const renderQuestionHtml = async (q: QuestionItem, displayNo: number): Promise<string> => {
+    const tier = q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif);
+    const tierTag = options.showTierLabel ? `<span class="tier-badge">[${tier}]</span> ` : '';
+    const visualHtml = await renderVisualHtml(q, displayNo);
+    const imgTop = q.gambarPosisi === 'atas' ? visualHtml : '';
+    const imgBottom = q.gambarPosisi !== 'atas' ? visualHtml : '';
+
+    let bodyHtml = '';
+    if (q.type === 'PG') {
+      const keys = (['A', 'B', 'C', 'D', ...(q.useOptionE ? ['E'] : [])] as const);
+      bodyHtml = `
+        <div class="options-grid">
+          ${keys
+            .map(
+              (k) =>
+                `<div class="option-item"><strong>${k}.</strong> <span>${escapeHtml(
+                  q.opsiPg[k as 'A' | 'B' | 'C' | 'D' | 'E']
+                )}</span></div>`
+            )
+            .join('')}
+        </div>`;
+    } else if (q.type === 'JAWABAN_SINGKAT') {
+      bodyHtml = `<div class="short-answer">Jawaban: ........................................................................</div>`;
+    } else if (q.type === 'MENJODOHKAN') {
+      const rightCol = getShuffledRightColumn(q);
+      bodyHtml = `
+        <table class="match-table">
+          <thead>
+            <tr>
+              <th style="width:44%;">Pernyataan (Kolom Kiri)</th>
+              <th style="width:12%; text-align:center;">Pasangan</th>
+              <th style="width:44%;">Pilihan (Kolom Kanan)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${q.pasanganMenjodohkan
+              .map((p, idx) => {
+                const r = rightCol[idx];
+                return `<tr>
+                  <td>${idx + 1}. ${escapeHtml(p.premise)}</td>
+                  <td style="text-align:center;">( .... )</td>
+                  <td>${r ? `${r.letter}. ${escapeHtml(r.match)}` : ''}</td>
+                </tr>`;
+              })
+              .join('')}
+          </tbody>
+        </table>`;
+    } else {
+      bodyHtml = `<div class="essay-lines"><div></div><div></div><div></div></div>`;
+    }
+
+    return `
+      <div class="question-item">
+        <div class="question-row">
+          <div class="question-no">${displayNo}.</div>
+          <div class="question-content">
+            ${imgTop}
+            <div class="question-prompt">${tierTag}${escapeHtml(q.rumusanSoal)}</div>
+            ${imgBottom}
+            ${bodyHtml}
+          </div>
+        </div>
+      </div>`;
+  };
+
+  let questionsSectionHtml = '';
+  const orderedWithDisplayNo: { q: QuestionItem; displayNo: number }[] = [];
+
+  if (options.groupByType) {
+    let runningNo = 1;
+    for (const sec of sectionMeta) {
+      const items = questions.filter((q) => q.type === sec.type);
+      if (items.length === 0) continue;
+      const rendered = await Promise.all(
+        items.map((item) => {
+          const no = runningNo++;
+          orderedWithDisplayNo.push({ q: item, displayNo: no });
+          return renderQuestionHtml(item, no);
+        })
+      );
+      questionsSectionHtml += `
+        <div class="section-block">
+          <div class="section-header">
+            <h3>BAGIAN ${sec.roman}. ${sec.title}</h3>
+            <p class="section-instruction">${sec.instruction}</p>
+          </div>
+          ${rendered.join('\n')}
+        </div>`;
+    }
+  } else {
+    const rendered = await Promise.all(
+      questions.map((item, idx) => {
+        const no = idx + 1;
+        orderedWithDisplayNo.push({ q: item, displayNo: no });
+        return renderQuestionHtml(item, no);
+      })
+    );
+    questionsSectionHtml = rendered.join('\n');
+  }
+
+  const kisiKisiRowsHtml = orderedWithDisplayNo
+    .map(({ q, displayNo }) => {
+      const tier = q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif);
+      return `<tr>
+        <td style="text-align:center; font-weight:bold;">${displayNo}</td>
+        <td>${escapeHtml(q.namaBab || q.materi)}</td>
+        <td>${escapeHtml(cleanTujuanPembelajaranText(q.tujuanPembelajaran || generateDefaultTujuanPembelajaran(q, metadata)))}</td>
+        <td>${escapeHtml(q.indikator)}</td>
+        <td style="text-align:center;">${escapeHtml(q.levelKognitif)} (${escapeHtml(tier)})</td>
+        <td>${escapeHtml(SHORT_LABEL_JENIS_SOAL[q.type])}</td>
+        <td style="text-align:center;">${q.bobot}</td>
+      </tr>`;
+    })
+    .join('');
+
+  const keyPembahasanRowsHtml = orderedWithDisplayNo
+    .map(({ q, displayNo }) => {
+      const tier = q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif);
+      const kunci = resolveQuestionFieldValue(q, metadata, {
+        id: 'k_html',
+        headerLabel: 'Kunci',
+        mappedField: 'kunci',
+      });
+      const pembahasan = q.pembahasan || generateDefaultPembahasan(q, metadata);
+      return `<tr>
+        <td style="text-align:center; font-weight:bold;">${displayNo}</td>
+        <td style="text-align:center;">${escapeHtml(tier)} (${escapeHtml(q.levelKognitif)})</td>
+        <td>${escapeHtml(SHORT_LABEL_JENIS_SOAL[q.type])}</td>
+        <td style="font-weight:bold;">${escapeHtml(kunci)}</td>
+        <td>${escapeHtml(pembahasan)}</td>
+        <td style="text-align:center;">${q.bobot}</td>
+      </tr>`;
+    })
+    .join('');
+
+  const studentBoxHtml = options.showStudentHeader
+    ? `<div class="student-box">
+        <div>Nama Lengkap : ...........................................................</div>
+        <div>Kelas / No. Absen : ....................................................</div>
+      </div>`
+    : '';
+
+  const html = `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(metadata.judulUjian)} - ${escapeHtml(metadata.mataPelajaran)}</title>
+  <script>
+    window.MathJax = {
+      tex: {
+        inlineMath: [['$', '$'], ['\\\\(', '\\\\)']],
+        displayMath: [['$$', '$$'], ['\\\\[', '\\\\]']]
+      },
+      svg: { fontCache: 'global' }
+    };
+  </script>
+  <script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+  <style>
+    @page { size: A4 portrait; margin: 15mm; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #e5e7eb;
+      color: #0f172a;
+      font-family: 'Times New Roman', Georgia, serif;
+      font-size: 11pt;
+      line-height: 1.45;
+    }
+    .sheet {
+      max-width: 210mm;
+      margin: 0 auto;
+      background: #ffffff;
+      padding: 16mm 16mm 18mm 16mm;
+      box-shadow: 0 4px 20px rgba(15, 23, 42, 0.08);
+    }
+    .toolbar-print {
+      max-width: 210mm;
+      margin: 0 auto 12px auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 12px;
+      color: #334155;
+    }
+    .btn-print {
+      background: #0f172a;
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .kop {
+      text-align: center;
+      border-bottom: 2px solid #0f172a;
+      padding-bottom: 8px;
+      margin-bottom: 10px;
+    }
+    .kop h1 { margin: 0; font-size: 13pt; text-transform: uppercase; letter-spacing: 0.4px; }
+    .kop h2 { margin: 3px 0 2px 0; font-size: 12pt; text-transform: uppercase; }
+    .kop p { margin: 0; font-size: 10pt; color: #334155; }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px 20px;
+      font-size: 10.5pt;
+      border-bottom: 1px solid #cbd5e1;
+      padding-bottom: 8px;
+      margin-bottom: 10px;
+    }
+    .student-box {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      border: 1px solid #94a3b8;
+      padding: 8px 10px;
+      font-size: 10.5pt;
+      margin-bottom: 10px;
+    }
+    .instructions {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      padding: 8px 10px;
+      font-size: 10pt;
+      margin-bottom: 14px;
+    }
+    .section-header {
+      border-bottom: 1px solid #334155;
+      padding-bottom: 3px;
+      margin: 14px 0 10px 0;
+    }
+    .section-header h3 { margin: 0; font-size: 11pt; }
+    .section-instruction { margin: 2px 0 0 0; font-size: 10pt; font-style: italic; color: #334155; }
+    .question-item {
+      break-inside: avoid;
+      page-break-inside: avoid;
+      margin-bottom: 12px;
+    }
+    .question-row {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+    }
+    .question-no {
+      min-width: 24px;
+      font-weight: bold;
+    }
+    .question-content { flex: 1; min-width: 0; }
+    .tier-badge {
+      font-family: monospace;
+      font-size: 9.5pt;
+      font-weight: bold;
+      color: #334155;
+    }
+    .visual-box {
+      margin: 8px 0;
+      padding: 8px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      text-align: center;
+      max-width: 460px;
+    }
+    .visual-box img, .visual-box svg {
+      max-width: 100%;
+      max-height: 230px;
+      width: auto;
+      height: auto;
+      display: block;
+      margin: 0 auto;
+    }
+    .visual-caption {
+      margin-top: 4px;
+      font-size: 9.5pt;
+      font-style: italic;
+      color: #475569;
+    }
+    .options-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px 16px;
+      margin-top: 6px;
+    }
+    .option-item { display: flex; gap: 6px; align-items: flex-start; }
+    .short-answer { margin-top: 6px; font-size: 10.5pt; }
+    .essay-lines { margin-top: 8px; }
+    .essay-lines div { border-bottom: 1px dotted #94a3b8; height: 22px; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+      font-size: 9.5pt;
+    }
+    th, td {
+      border: 1px solid #64748b;
+      padding: 5px 6px;
+      vertical-align: top;
+      text-align: left;
+    }
+    th { background: #f1f5f9; font-weight: bold; }
+    .page-break { page-break-before: always; break-before: page; margin-top: 24px; padding-top: 12px; border-top: 2px dashed #cbd5e1; }
+    @media print {
+      body { background: #ffffff; padding: 0; }
+      .sheet { box-shadow: none; padding: 0; max-width: none; }
+      .toolbar-print { display: none; }
+      .page-break { border-top: none; margin-top: 0; padding-top: 0; }
+      .instructions { background: #ffffff; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar-print">
+    <span><strong>Naskah Soal Siap Cetak A4</strong> · ${escapeHtml(metadata.mataPelajaran)} (${escapeHtml(metadata.kelas)})</span>
+    <button class="btn-print" onclick="window.print()">Cetak / Simpan PDF (A4)</button>
+  </div>
+
+  <div class="sheet">
+    <div class="kop">
+      <h1>${escapeHtml(metadata.namaSekolah)}</h1>
+      <h2>${escapeHtml(metadata.judulUjian)}</h2>
+      <p>${escapeHtml(metadata.kurikulum)} · Tahun Ajaran ${escapeHtml(metadata.tahunAjaran)}</p>
+    </div>
+
+    <div class="meta-grid">
+      <div><strong>Mata Pelajaran:</strong> ${escapeHtml(metadata.mataPelajaran)}</div>
+      <div><strong>Alokasi Waktu:</strong> ${escapeHtml(metadata.alokasiWaktu)}</div>
+      <div><strong>Kelas / Fase:</strong> ${escapeHtml(metadata.kelas)} (${escapeHtml(metadata.fase)})</div>
+      <div><strong>Jumlah Soal:</strong> ${questions.length} Butir</div>
+    </div>
+
+    ${studentBoxHtml}
+
+    <div class="instructions">
+      <strong>Petunjuk Pengerjaan:</strong><br/>
+      ${escapeHtml(metadata.petunjukUmum)}
+    </div>
+
+    ${questionsSectionHtml}
+
+    <div class="page-break">
+      <div class="kop">
+        <h2>KISI-KISI PENULISAN SOAL</h2>
+        <p>${escapeHtml(metadata.mataPelajaran)} · ${escapeHtml(metadata.kelas)} (${escapeHtml(metadata.fase)})</p>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:36px; text-align:center;">No.</th>
+            <th style="width:16%;">Bab / Materi</th>
+            <th style="width:24%;">Tujuan Pembelajaran (TP)</th>
+            <th style="width:30%;">Indikator Soal</th>
+            <th style="width:12%; text-align:center;">Level</th>
+            <th style="width:11%;">Bentuk</th>
+            <th style="width:42px; text-align:center;">Bobot</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${kisiKisiRowsHtml}
+        </tbody>
+      </table>
+    </div>
+
+    ${
+      options.showAnswerKey
+        ? `<div class="page-break">
+            <div class="kop">
+              <h2>KUNCI JAWABAN, PEDOMAN PENSKORAN &amp; PEMBAHASAN</h2>
+              <p>${escapeHtml(metadata.mataPelajaran)} · ${escapeHtml(metadata.kelas)} (${escapeHtml(metadata.fase)})</p>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:36px; text-align:center;">No.</th>
+                  <th style="width:12%; text-align:center;">Tingkatan</th>
+                  <th style="width:14%;">Bentuk</th>
+                  <th style="width:18%;">Kunci Jawaban</th>
+                  <th>Pembahasan &amp; Langkah Penyelesaian</th>
+                  <th style="width:42px; text-align:center;">Bobot</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${keyPembahasanRowsHtml}
+              </tbody>
+            </table>
+            ${buildDocumentSignatureHtml(metadata)}
+          </div>`
+        : buildDocumentSignatureHtml(metadata)
+    }
+  </div>
+</body>
+</html>`;
+
+  const blob = new Blob(['\ufeff', html], {
+    type: 'text/html;charset=utf-8',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `Naskah_A4_${getSafeFileSubject(metadata)}.html`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }

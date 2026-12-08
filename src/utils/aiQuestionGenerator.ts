@@ -19,6 +19,7 @@ import {
 import { convertAsciiMathToUnicode } from './mathSymbols';
 import {
   buildLocalSvgDiagram,
+  detectVisualKind,
   hasPreciseLocalGraphSpec,
   indicatorRequiresImage,
 } from './visualHelpers';
@@ -258,6 +259,65 @@ function extractPgKeyLetter(kunciRaw: string): 'A' | 'B' | 'C' | 'D' | 'E' {
   return (m?.[1] as 'A' | 'B' | 'C' | 'D' | 'E') || 'A';
 }
 
+export async function generateCodeExecutionChart(
+  question: QuestionItem,
+  metadata: ExamMetadata
+): Promise<Partial<QuestionItem>> {
+  const kunciText =
+    question.type === 'PG'
+      ? `${question.kunciPg}. ${question.opsiPg[question.kunciPg]}`
+      : question.type === 'MENJODOHKAN'
+      ? question.pasanganMenjodohkan
+          .map((p, idx) => `${idx + 1}. ${p.premise} → ${p.match}`)
+          .join('; ')
+      : question.kunciSingkat || question.kunciEsai;
+
+  const data = await postJsonApi<{
+    imageUrl?: string;
+    pythonCode?: string;
+    executionOutput?: string;
+    summary?: string;
+  }>(
+    '/api/gemini/code-execution-chart',
+    {
+      mataPelajaran: metadata.mataPelajaran,
+      materi: question.materi,
+      indikator: question.indikator,
+      soal: question.rumusanSoal,
+      kunci: kunciText,
+      opsiPg: question.opsiPg,
+      type: question.type,
+      pasanganMenjodohkan: question.pasanganMenjodohkan,
+      deskripsi_gambar: question.deskripsiGambar,
+    },
+    'Gagal menjalankan Python Code Execution (matplotlib) untuk membuat grafik.',
+    { maxAttempts: 1, retryOnQuota429: false }
+  );
+
+  if (!data?.imageUrl) {
+    throw new Error(
+      'Code Execution tidak mengembalikan gambar grafik matplotlib.'
+    );
+  }
+
+  return {
+    butuhGambar: true,
+    jenisGambar: 'matplotlib',
+    kodeSvg: '',
+    gambarUrl: data.imageUrl,
+    codeExecutionPython: data.pythonCode || '',
+    codeExecutionOutput: data.executionOutput || '',
+    deskripsiGambar:
+      data.summary ||
+      question.deskripsiGambar ||
+      `Grafik Python (matplotlib) untuk soal nomor ${question.nomor}`,
+    gambarPosisi: question.gambarPosisi || 'bawah',
+    gambarKeterangan:
+      question.gambarKeterangan?.trim() ||
+      `Grafik Data Soal No. ${question.nomor}`,
+  };
+}
+
 export async function callGeminiImageEndpoint(params: {
   deskripsi_gambar: string;
   soal?: string;
@@ -465,23 +525,43 @@ export async function generateAiQuestionWithVisual(
   patch.butuhGambar = needsImageFinal;
 
   if (needsImageFinal) {
-    patch.gambarPosisi = 'atas';
-    if (data.jenis_gambar === 'svg' && hasPreciseLocalGraphSpec(effectiveQuestion)) {
-      const exactGraph = buildLocalSvgDiagram(effectiveQuestion, metadata);
-      patch.jenisGambar = 'svg';
-      patch.deskripsiGambar = exactGraph.deskripsi;
-      patch.kodeSvg = exactGraph.kodeSvg;
-      patch.gambarUrl = svgStringToDataUrl(exactGraph.kodeSvg);
-      patch.gambarKeterangan = `Grafik soal nomor ${question.nomor}`;
-    } else if (data.jenis_gambar === 'svg' && data.kode_svg) {
-      const cleanSvg = sanitizeSvgMarkup(data.kode_svg);
-      if (cleanSvg) {
-        patch.kodeSvg = cleanSvg;
-        patch.gambarUrl = svgStringToDataUrl(cleanSvg);
-        patch.gambarKeterangan =
-          data.deskripsi_gambar || `Diagram/Grafik soal nomor ${question.nomor}`;
+    const isGraphVisual =
+      detectVisualKind(effectiveIndikator, cleanSoal, effectiveQuestion.materi) === 'grafik';
+    patch.gambarPosisi = isGraphVisual ? 'bawah' : question.gambarPosisi || 'atas';
+
+    if (
+      metadata.enableCodeExecution !== false &&
+      isGraphVisual &&
+      options?.preferredVisualType !== 'ai'
+    ) {
+      try {
+        const codeExecPatch = await generateCodeExecutionChart(
+          effectiveQuestion,
+          metadata
+        );
+        Object.assign(patch, codeExecPatch);
+      } catch {
+        // Fallback otomatis ke mesin grafik SVG presisi di bawah
       }
-    } else if (data.jenis_gambar === 'ai') {
+    }
+
+    if (!patch.gambarUrl && !patch.kodeSvg) {
+      if (data.jenis_gambar === 'svg' && hasPreciseLocalGraphSpec(effectiveQuestion)) {
+        const exactGraph = buildLocalSvgDiagram(effectiveQuestion, metadata);
+        patch.jenisGambar = 'svg';
+        patch.deskripsiGambar = exactGraph.deskripsi;
+        patch.kodeSvg = exactGraph.kodeSvg;
+        patch.gambarUrl = svgStringToDataUrl(exactGraph.kodeSvg);
+        patch.gambarKeterangan = `Grafik soal nomor ${question.nomor}`;
+      } else if (data.jenis_gambar === 'svg' && data.kode_svg) {
+        const cleanSvg = sanitizeSvgMarkup(data.kode_svg);
+        if (cleanSvg) {
+          patch.kodeSvg = cleanSvg;
+          patch.gambarUrl = svgStringToDataUrl(cleanSvg);
+          patch.gambarKeterangan =
+            data.deskripsi_gambar || `Diagram/Grafik soal nomor ${question.nomor}`;
+        }
+      } else if (data.jenis_gambar === 'ai') {
       const desc =
         data.deskripsi_gambar ||
         `Ilustrasi buku pelajaran untuk soal ${metadata.mataPelajaran}: ${cleanSoal}`;
@@ -533,6 +613,7 @@ export async function generateAiQuestionWithVisual(
         } catch {
           // Ditangani oleh fallback SVG lokal di bawah
         }
+      }
       }
     }
 
@@ -596,6 +677,23 @@ async function regenerateQuestionImageFromServer(
           .map((p, idx) => `${idx + 1}. ${p.premise} → ${p.match}`)
           .join('; ')
       : question.kunciSingkat || question.kunciEsai;
+
+  const isGraphVisual =
+    detectVisualKind(question.indikator, question.rumusanSoal, question.materi) === 'grafik';
+
+  // Jika Code Execution aktif dan soal berupa grafik/matplotlib, jalankan Python matplotlib via Gemini Code Execution
+  if (
+    question.jenisGambar === 'matplotlib' ||
+    (metadata.enableCodeExecution !== false &&
+      question.jenisGambar !== 'ai' &&
+      isGraphVisual)
+  ) {
+    try {
+      return await generateCodeExecutionChart(question, metadata);
+    } catch {
+      // Lanjut ke mesin grafik SVG presisi di bawah apabila Code Execution gagal/kuota habis
+    }
+  }
 
   // Jika visual berupa grafik dengan persamaan/koordinat/data numerik eksak, plot langsung dengan mesin SVG presisi
   // agar posisi titik, kurva, titik tengah 0, angka skala sumbu, dan garis putus-putus proyeksi akurat 100%

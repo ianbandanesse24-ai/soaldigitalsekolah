@@ -275,7 +275,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
               updateQuestionField(q.id, { kdCp: next })
             )}
             onChange={(e) => updateQuestionField(q.id, { kdCp: e.target.value })}
-            className="w-full min-w-[180px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
+            className="w-full min-w-[180px] rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
           />
         );
       case 'materi':
@@ -289,7 +289,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             onChange={(e) =>
               updateQuestionField(q.id, { materi: e.target.value })
             }
-            className="w-full min-w-[140px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0"
+            className="w-full min-w-[140px] rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0"
           />
         );
       case 'indikator': {
@@ -306,24 +306,24 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
               onChange={(e) =>
                 updateQuestionField(q.id, { indikator: e.target.value })
               }
-              className="w-full min-w-[200px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
+              className="w-full min-w-[200px] rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
             />
             <div className="no-print flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => regenerateFromIndikator(q.id)}
                 title="Buat atau perbarui butir soal dan gambar agar mengikuti petunjuk indikator ini"
-                className="inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50/70 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 transition-colors"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#524E92]/30 bg-[#524E92]/10 px-2 py-0.5 text-[10px] font-bold text-[#524E92] hover:bg-[#524E92]/20 transition-colors"
               >
                 <Sparkles className="h-2.5 w-2.5" />
                 Sesuaikan Soal
               </button>
               {needsVisualCue && (
                 <span
-                  className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                  className={`inline-flex items-center rounded-lg px-2 py-0.5 text-[10px] font-bold ${
                     hasVisualReady
-                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                      : 'bg-amber-50 text-amber-800 border border-amber-200'
+                      ? 'bg-[#7BAE99]/15 text-[#3D6E59] border border-[#7BAE99]/30'
+                      : 'bg-[#E05D44]/15 text-[#B4402A] border border-[#E05D44]/30'
                   }`}
                 >
                   {hasVisualReady ? '✓ Gambar sinkron' : 'Butuh gambar'}
@@ -344,7 +344,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
                 tingkatanSoal: tierFromCognitiveLevel(nextLevel),
               });
             }}
-            className="rounded border border-transparent bg-transparent px-1.5 py-1 font-mono text-xs font-semibold text-slate-800 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:appearance-none print:border-none print:p-0"
+            className="rounded border border-transparent bg-transparent px-1.5 py-1 font-mono text-xs font-semibold text-slate-800 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:appearance-none print:border-none print:p-0"
           >
             {LEVEL_KOGNITIF_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -370,7 +370,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
                 levelKognitif: levelFromTier,
               });
             }}
-            className="rounded border border-transparent bg-transparent px-1.5 py-1 font-mono text-xs font-semibold text-blue-700 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:appearance-none print:border-none print:p-0"
+            className="rounded-lg border border-transparent bg-transparent px-1.5 py-1 font-mono text-xs font-semibold text-[#524E92] hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:appearance-none print:border-none print:p-0"
           >
             <option value="LOTS">LOTS</option>
             <option value="MOTS">MOTS</option>
@@ -387,7 +387,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
                 type: e.target.value as QuestionType,
               })
             }
-            className="rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:appearance-none print:border-none print:p-0"
+            className="rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:appearance-none print:border-none print:p-0"
           >
             {(Object.keys(SHORT_LABEL_JENIS_SOAL) as QuestionType[]).map((t) => (
               <option key={t} value={t}>
@@ -413,7 +413,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             onChange={(e) =>
               updateQuestionField(q.id, { sumberBuku: e.target.value })
             }
-            className="w-full min-w-[140px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0"
+            className="w-full min-w-[140px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0"
           />
         );
       case 'rumusanSoal':
@@ -427,7 +427,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             onChange={(e) =>
               updateQuestionField(q.id, { rumusanSoal: e.target.value })
             }
-            className="w-full min-w-[210px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
+            className="w-full min-w-[210px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
           />
         );
       case 'kunci':
@@ -441,7 +441,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
                   kunciPg: e.target.value as 'A' | 'B' | 'C' | 'D' | 'E',
                 })
               }
-              className="rounded border border-transparent bg-transparent px-1.5 py-1 font-mono text-xs font-semibold text-emerald-700 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:appearance-none print:border-none print:p-0"
+              className="rounded-lg border border-transparent bg-transparent px-1.5 py-1 font-mono text-xs font-semibold text-[#3D6E59] hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:appearance-none print:border-none print:p-0"
             >
               {keys.map((k) => (
                 <option key={k} value={k}>
@@ -462,7 +462,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
               onChange={(e) =>
                 updateQuestionField(q.id, { kunciSingkat: e.target.value })
               }
-              className="w-full min-w-[140px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0"
+              className="w-full min-w-[140px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0"
             />
           );
         }
@@ -477,7 +477,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
               onChange={(e) =>
                 updateQuestionField(q.id, { kunciEsai: e.target.value })
               }
-              className="w-full min-w-[180px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
+              className="w-full min-w-[180px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
             />
           );
         }
@@ -502,7 +502,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             onChange={(e) =>
               updateQuestionField(q.id, { tujuanPembelajaran: e.target.value })
             }
-            className="w-full min-w-[200px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
+            className="w-full min-w-[200px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
           />
         );
       }
@@ -519,7 +519,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             onChange={(e) =>
               updateQuestionField(q.id, { pembahasan: e.target.value })
             }
-            className="w-full min-w-[180px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
+            className="w-full min-w-[180px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
           />
         );
       }
@@ -534,7 +534,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             onChange={(e) =>
               updateQuestionField(q.id, { catatanTelaah: e.target.value })
             }
-            className="w-full min-w-[150px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0"
+            className="w-full min-w-[150px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0"
           />
         );
       case 'mataPelajaran':
@@ -549,7 +549,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             onChange={(e) =>
               onUpdateMetadata({ ...metadata, namaSekolah: e.target.value })
             }
-            className="w-full min-w-[150px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0"
+            className="w-full min-w-[150px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0"
           />
         );
       case 'penyusun':
@@ -560,7 +560,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             onChange={(e) =>
               onUpdateMetadata({ ...metadata, penyusun: e.target.value })
             }
-            className="w-full min-w-[140px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0"
+            className="w-full min-w-[140px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0"
           />
         );
       case 'tahunAjaran':
@@ -571,7 +571,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             onChange={(e) =>
               onUpdateMetadata({ ...metadata, tahunAjaran: e.target.value })
             }
-            className="w-full min-w-[110px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0"
+            className="w-full min-w-[110px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0"
           />
         );
       case 'alokasiWaktu':
@@ -582,7 +582,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             onChange={(e) =>
               onUpdateMetadata({ ...metadata, alokasiWaktu: e.target.value })
             }
-            className="w-full min-w-[110px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0"
+            className="w-full min-w-[110px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0"
           />
         );
       case 'custom':
@@ -611,7 +611,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
                 },
               })
             }
-            className="w-full min-w-[170px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
+            className="w-full min-w-[170px] rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-800 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
           />
         );
       }
@@ -635,15 +635,16 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
       />
 
       {/* Dokumen Tabel Kisi-Kisi */}
-      <section className="rounded-2xl border-t-4 border-t-indigo-600 border-x border-b border-slate-200/90 bg-white p-6 shadow-sm print:border-none print:p-0 print:shadow-none">
-        <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 pb-4 mb-4">
+      <section className="rounded-3xl border border-slate-200/80 bg-white p-5 sm:p-7 shadow-xs print:rounded-none print:border-none print:p-0 print:shadow-none">
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 mb-5">
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-bold tracking-tight text-slate-900">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-extrabold tracking-tight text-slate-900">
                 Tabel Kisi-Kisi Penulisan Soal
               </h2>
-              <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800">
-                KISI-KISI
+              <span className="text-xs text-slate-400">·</span>
+              <span className="font-mono text-xs font-bold text-[#524E92]">
+                Modul 02 · Kisi-Kisi
               </span>
             </div>
             <p className="mt-0.5 text-xs text-slate-500">
@@ -655,10 +656,10 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             <button
               type="button"
               onClick={() => setShowMathBar((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap shadow-2xs ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-all whitespace-nowrap ${
                 showMathBar
-                  ? 'border-indigo-600 bg-indigo-600 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-indigo-50/70 hover:text-indigo-700 hover:border-indigo-300'
+                  ? 'border-[#524E92] bg-[#524E92] text-white shadow-xs'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-[#F6F7F9]'
               }`}
             >
               <Calculator className="h-3.5 w-3.5" />
@@ -668,31 +669,31 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
               type="button"
               disabled={isExportingPdf}
               onClick={handleExportPdf}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/80 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 hover:border-rose-300 disabled:opacity-60 whitespace-nowrap transition-all shadow-2xs"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E05D44]/30 bg-[#E05D44]/10 px-3.5 py-2 text-xs font-bold text-[#B4402A] hover:bg-[#E05D44]/20 disabled:opacity-60 whitespace-nowrap transition-all"
             >
-              <FileDown className="h-3.5 w-3.5 text-rose-600" />
+              <FileDown className="h-3.5 w-3.5" />
               {isExportingPdf ? 'Menyiapkan PDF...' : 'Download PDF'}
             </button>
             <button
               type="button"
               onClick={handleExportWord}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/80 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 hover:border-blue-300 whitespace-nowrap transition-all shadow-2xs"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#524E92]/30 bg-[#524E92]/10 px-3.5 py-2 text-xs font-bold text-[#524E92] hover:bg-[#524E92]/20 whitespace-nowrap transition-all"
             >
-              <FileText className="h-3.5 w-3.5 text-blue-600" />
+              <FileText className="h-3.5 w-3.5" />
               Download Word
             </button>
             <button
               type="button"
               onClick={() => downloadKisiKisiExcel(metadata, questions, columns)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 hover:border-emerald-300 whitespace-nowrap transition-all shadow-2xs"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#7BAE99]/40 bg-[#7BAE99]/15 px-3.5 py-2 text-xs font-bold text-[#3D6E59] hover:bg-[#7BAE99]/25 whitespace-nowrap transition-all"
             >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+              <FileSpreadsheet className="h-3.5 w-3.5" />
               Download Excel
             </button>
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:shadow whitespace-nowrap transition-all"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#7BAE99] hover:bg-[#6FA08C] px-4 py-2 text-xs font-bold text-white shadow-xs whitespace-nowrap transition-all"
             >
               <Printer className="h-3.5 w-3.5" />
               Cetak
@@ -703,7 +704,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
         {exportError && (
           <p
             role="alert"
-            className="no-print mb-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-medium text-red-800"
+            className="no-print mb-4 rounded-2xl border border-[#E05D44]/30 bg-[#E05D44]/10 px-4 py-2.5 text-xs font-bold text-[#B4402A]"
           >
             {exportError}
           </p>
@@ -722,44 +723,44 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
 
         {/* Kop Kisi-Kisi */}
         <div className="mb-5 text-center">
-          <h3 className="text-base font-bold tracking-tight text-slate-900 uppercase">
+          <h3 className="text-base font-extrabold tracking-tight text-slate-900 uppercase">
             Kisi-Kisi Penulisan Soal
           </h3>
           <p className="text-sm font-medium text-slate-700">
             {metadata.judulUjian} · {metadata.kurikulum}
           </p>
-          <p className="mt-0.5 text-xs font-medium text-blue-700">
+          <p className="mt-0.5 text-xs font-semibold text-[#524E92] print:text-slate-700">
             Acuan: {cpReg}
           </p>
         </div>
 
-        <div className="mb-5 grid grid-cols-1 gap-x-8 gap-y-1.5 rounded-lg border border-slate-200 bg-slate-50/50 p-4 text-xs sm:grid-cols-2 print:rounded-none print:bg-white">
+        <div className="mb-5 grid grid-cols-1 gap-x-8 gap-y-1.5 rounded-2xl border border-slate-200/80 bg-[#F6F7F9] p-4 text-xs sm:grid-cols-2 print:rounded-none print:border-slate-300 print:bg-white">
           <div className="flex gap-2">
-            <span className="w-36 font-semibold text-slate-700 shrink-0">
+            <span className="w-36 font-bold text-slate-700 shrink-0">
               Satuan Pendidikan
             </span>
             <span className="text-slate-900">: {metadata.namaSekolah}</span>
           </div>
           <div className="flex gap-2">
-            <span className="w-32 font-semibold text-slate-700 shrink-0">
+            <span className="w-32 font-bold text-slate-700 shrink-0">
               Kurikulum
             </span>
             <span className="text-slate-900">: {metadata.kurikulum}</span>
           </div>
           <div className="flex gap-2">
-            <span className="w-36 font-semibold text-slate-700 shrink-0">
+            <span className="w-36 font-bold text-slate-700 shrink-0">
               Mata Pelajaran
             </span>
             <span className="text-slate-900">: {metadata.mataPelajaran}</span>
           </div>
           <div className="flex gap-2">
-            <span className="w-32 font-semibold text-slate-700 shrink-0">
+            <span className="w-32 font-bold text-slate-700 shrink-0">
               Alokasi Waktu
             </span>
             <span className="text-slate-900">: {metadata.alokasiWaktu}</span>
           </div>
           <div className="flex gap-2">
-            <span className="w-36 font-semibold text-slate-700 shrink-0">
+            <span className="w-36 font-bold text-slate-700 shrink-0">
               Kelas / Fase
             </span>
             <span className="text-slate-900">
@@ -767,23 +768,23 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             </span>
           </div>
           <div className="flex gap-2">
-            <span className="w-32 font-semibold text-slate-700 shrink-0">
-              Jumlah & Bobot
+            <span className="w-32 font-bold text-slate-700 shrink-0">
+              Jumlah &amp; Bobot
             </span>
-            <span className="font-mono text-slate-900 tabular-nums">
+            <span className="font-mono font-semibold text-slate-900 tabular-nums">
               : {questions.length} Butir · Total Bobot {totalBobot}
             </span>
           </div>
         </div>
 
-        <div className="overflow-x-auto rounded-lg border border-slate-300">
+        <div className="overflow-x-auto rounded-2xl border border-slate-200/80 print:rounded-none print:border-slate-400">
           <table className="min-w-full border-collapse text-xs">
             <thead>
-              <tr className="bg-slate-100 text-slate-900">
+              <tr className="bg-[#F6F7F9] text-slate-900 print:bg-slate-100">
                 {columns.map((col) => (
                   <th
                     key={col.id}
-                    className="border-b border-r border-slate-300 px-3 py-2.5 text-left font-semibold last:border-r-0"
+                    className="border-b border-r border-slate-200 px-3 py-3 text-left font-bold last:border-r-0 print:border-slate-300"
                   >
                     {col.headerLabel}
                   </th>
@@ -805,12 +806,12 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
                 questions.map((q) => (
                   <tr
                     key={q.id}
-                    className="bg-white hover:bg-slate-50/70 align-top print-break-inside-avoid"
+                    className="bg-white hover:bg-[#F6F7F9]/60 align-top print-break-inside-avoid transition-colors"
                   >
                     {columns.map((col) => (
                       <td
                         key={col.id}
-                        className="border-r border-slate-200 px-2.5 py-2 last:border-r-0"
+                        className="border-r border-slate-200 px-2.5 py-2.5 last:border-r-0 print:border-slate-300"
                       >
                         {renderEditableCell(q, col)}
                       </td>

@@ -1017,6 +1017,132 @@ app.post('/api/gemini/regenerate-visual', async (req: Request, res: Response) =>
   }
 });
 
+app.post('/api/gemini/code-execution-chart', async (req: Request, res: Response) => {
+  try {
+    const {
+      mataPelajaran = 'Matematika',
+      materi = '',
+      indikator = '',
+      soal = '',
+      kunci = '',
+      opsiPg,
+      type = 'PG',
+      pasanganMenjodohkan = [],
+      deskripsi_gambar = '',
+    } = req.body || {};
+
+    if (!soal && !indikator && !deskripsi_gambar) {
+      res.status(400).json({
+        error: 'Teks soal, indikator, atau deskripsi visual diperlukan untuk membuat grafik dengan Code Execution.',
+      });
+      return;
+    }
+
+    const ai = getGeminiClient();
+
+    const opsiLine =
+      type === 'PG' && opsiPg && typeof opsiPg === 'object'
+        ? Object.entries(opsiPg as Record<string, string>)
+            .filter(([, val]) => String(val || '').trim().length > 0)
+            .map(([k, val]) => `${k}. ${val}`)
+            .join(' | ')
+        : '';
+
+    const pasanganLine =
+      type === 'MENJODOHKAN' && Array.isArray(pasanganMenjodohkan) && pasanganMenjodohkan.length > 0
+        ? pasanganMenjodohkan
+            .map((p: { premise?: string; match?: string }, idx: number) => `${idx + 1}. ${p?.premise || ''} -> ${p?.match || ''}`)
+            .join('; ')
+        : '';
+
+    const codeExecSystemInstruction = [
+      'Anda adalah ahli visualisasi matematika & sains SMA yang WAJIB menggunakan tool Python Code Execution (matplotlib & numpy) untuk menghitung data dan menggambar grafik ujian.',
+      'ATURAN WAJIB PYTHON & MATPLOTLIB:',
+      '1. Tulis dan jalankan kode Python yang menghitung seluruh titik data, kurva, akar, titik puncak, gradien, atau nilai statistik langsung dari rumus/angka di dalam soal.',
+      '2. Cetak hasil verifikasi perhitungan di stdout dengan format "VERIFIKASI: ...".',
+      '3. Buat gambar grafik menggunakan matplotlib (`plt.figure(figsize=(6.4, 4.0), dpi=180, facecolor="white")`, `ax.set_facecolor("#ffffff")`) yang tajam dan tetap terbaca jelas jika dicetak hitam-putih (gunakan garis tebal, marker jelas, dan warna kontras gelap).',
+      '4. WAJIB menyertakan: judul grafik informatif (`plt.title`), label sumbu X & Y lengkap dengan satuan (`plt.xlabel`, `plt.ylabel`), garis kisi/grid rapi (`ax.grid(True, linestyle="--", alpha=0.5)`), serta angka skala sumbu yang jelas mulai dari 0 atau seimbang mengelilingi titik pusat (0, 0) untuk koordinat Kartesius.',
+      '5. ATURAN ANTI-BOCOR JAWABAN: Grafik harus cocok 100% dengan soal dan kunci jawaban, tetapi TIDAK BOLEH membocorkan nilai akhir jawaban yang ditanyakan soal (jika soal Jawaban Singkat menanyakan suatu nilai/titik, beri label "?" pada titik target, jangan tulis angka jawabannya).',
+      '6. Label teks pada grafik tidak boleh bertumpuk satu sama lain atau menimpa angka skala sumbu.',
+      '7. Akhiri kode plotting dengan `plt.tight_layout()`, `plt.savefig("chart.png", dpi=180, bbox_inches="tight", facecolor="white")`, dan `plt.show()`.',
+    ].join('\n');
+
+    const prompt = [
+      `Jalankan Python (matplotlib) melalui Code Execution untuk memverifikasi perhitungan dan membuat grafik yang tepat untuk soal berikut:`,
+      `- Mata Pelajaran: ${mataPelajaran}`,
+      `- Materi: ${materi || '-'}`,
+      `- Bentuk Soal: ${type}`,
+      `- Indikator: ${indikator || '-'}`,
+      `- Rumusan Soal: ${soal || '-'}`,
+      opsiLine ? `- Pilihan Jawaban: ${opsiLine}` : '',
+      pasanganLine ? `- Pasangan Menjodohkan (beri label 1, 2, 3, 4 pada grafik): ${pasanganLine}` : '',
+      kunci ? `- Kunci Jawaban (untuk verifikasi kesesuaian, JANGAN dibocorkan di label grafik): ${kunci}` : '',
+      deskripsi_gambar ? `- Catatan Visual: ${deskripsi_gambar}` : '',
+      `Pastikan gambar grafik dihasilkan oleh eksekusi Python matplotlib dan tampilkan hasilnya.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const response = await generateTextWithFallback(
+      ai,
+      (model) => ({
+        model,
+        contents: prompt,
+        config: {
+          systemInstruction: codeExecSystemInstruction,
+          tools: [{ codeExecution: {} }],
+        },
+      }),
+      30000
+    );
+
+    const parts = response.candidates?.[0]?.content?.parts ?? [];
+    let imageUrl = '';
+    const pythonSnippets: string[] = [];
+    const outputSnippets: string[] = [];
+
+    for (const part of parts) {
+      if (part.executableCode?.code) {
+        pythonSnippets.push(String(part.executableCode.code));
+      }
+      if (part.codeExecutionResult?.output) {
+        outputSnippets.push(String(part.codeExecutionResult.output));
+      }
+      if (part.inlineData?.data) {
+        const mime = part.inlineData.mimeType || 'image/png';
+        if (mime.startsWith('image/')) {
+          imageUrl = `data:${mime};base64,${part.inlineData.data}`;
+        }
+      }
+    }
+
+    const pythonCode = pythonSnippets.join('\n\n# ---\n\n').trim();
+    const executionOutput = outputSnippets.join('\n').trim();
+    const summary = stripLatexToUnicode((response.text ?? '').trim());
+
+    if (!imageUrl) {
+      res.status(422).json({
+        error:
+          'Code Execution Gemini tidak menghasilkan gambar grafik matplotlib untuk soal ini.',
+        pythonCode,
+        executionOutput,
+        summary,
+      });
+      return;
+    }
+
+    res.json({
+      imageUrl,
+      pythonCode,
+      executionOutput,
+      summary,
+    });
+  } catch (err) {
+    const info = extractApiErrorInfo(err);
+    res.status(info.status).json({ error: info.message });
+  }
+});
+
 app.post('/api/gemini/transcribe-acuan', async (req: Request, res: Response) => {
   try {
     const { dataUrl = '', fileName = 'dokumen' } = req.body || {};

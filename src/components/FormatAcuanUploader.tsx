@@ -160,11 +160,11 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
   };
 
   return (
-    <section className="no-print rounded-xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+    <section className="no-print rounded-3xl border border-slate-200/80 bg-white p-5 sm:p-7 shadow-xs">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="max-w-2xl">
-          <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-          <p className="mt-1 text-sm text-slate-600">{description}</p>
+          <h2 className="text-base font-extrabold tracking-tight text-slate-900">{title}</h2>
+          <p className="mt-1 text-xs sm:text-sm text-slate-500">{description}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -172,16 +172,16 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
             <button
               type="button"
               onClick={onSmartFill}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-700 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#524E92]/30 bg-[#524E92]/10 px-3.5 py-2 text-xs font-bold text-[#524E92] hover:bg-[#524E92]/20 transition-colors whitespace-nowrap"
             >
-              <Sparkles className="h-3.5 w-3.5 text-blue-700" />
+              <Sparkles className="h-3.5 w-3.5" />
               Isi Cerdas Semua Sesuai Acuan
             </button>
           )}
           <button
             type="button"
             onClick={onDownloadSampleTemplate}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-[#F6F7F9] transition-colors whitespace-nowrap"
           >
             <Download className="h-3.5 w-3.5 text-slate-500" />
             Unduh Contoh Acuan (.xlsx)
@@ -189,10 +189,10 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
           <button
             type="button"
             onClick={() => setShowMapper((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors whitespace-nowrap ${
               showMapper
-                ? 'border-blue-700 bg-blue-50 text-blue-800'
-                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                ? 'border-[#383F4A] bg-[#383F4A] text-white'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-[#F6F7F9]'
             }`}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -214,10 +214,10 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
           const file = e.dataTransfer.files?.[0];
           if (file) handleFile(file);
         }}
-        className={`mt-4 flex flex-col items-center justify-between gap-4 rounded-lg border border-dashed px-4 py-4 sm:flex-row transition-colors ${
+        className={`mt-4 flex flex-col items-center justify-between gap-4 rounded-2xl border-2 border-dashed px-5 py-4 sm:flex-row transition-colors ${
           isDragging
-            ? 'border-blue-600 bg-blue-50/70'
-            : 'border-slate-300 bg-slate-50/70'
+            ? 'border-[#524E92] bg-[#524E92]/[0.05]'
+            : 'border-slate-300/80 bg-[#F6F7F9]/80'
         }`}
       >
         <input
@@ -234,9 +234,11 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
 
         {acuan ? (
           <div className="flex items-start gap-3 min-w-0">
-            <FileCheck2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#7BAE99]/15 text-[#3D6E59]">
+              <FileCheck2 className="h-5 w-5" />
+            </div>
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-slate-900 truncate">
+              <p className="text-sm font-bold text-slate-900 truncate">
                 {acuan.fileName}
               </p>
               <p className="mt-0.5 text-xs text-slate-600">
@@ -246,11 +248,11 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
                   : 'Acuan visual aktif · Seluruh field terstruktur disiapkan cerdas'}
               </p>
               {acuan.detectedHeaders.length > 0 && (
-                <div className="mt-1.5 flex flex-wrap gap-1">
+                <div className="mt-2 flex flex-wrap gap-1.5">
                   {acuan.detectedHeaders.slice(0, 10).map((h, i) => (
                     <span
                       key={i}
-                      className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-medium text-slate-700"
+                      className="rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700"
                     >
                       {h}
                     </span>
@@ -266,10 +268,12 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
           </div>
         ) : (
           <div className="flex items-center gap-3">
-            <Upload className="h-5 w-5 shrink-0 text-slate-400" />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white border border-slate-200/80 text-slate-400">
+              <Upload className="h-5 w-5" />
+            </div>
             <div>
-              <p className="text-sm font-medium text-slate-800">
-                Seret & lepas berkas Format Acuan di sini, atau pilih berkas
+              <p className="text-sm font-bold text-slate-800">
+                Seret &amp; lepas berkas Format Acuan di sini, atau pilih berkas
               </p>
               <p className="text-xs text-slate-500">
                 Mendukung Excel (.xlsx, .xls, .csv), Word (.docx), PDF, HTML, Teks (.txt), atau Gambar (.png, .jpg)
@@ -284,7 +288,7 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
               <button
                 type="button"
                 onClick={() => setShowPreview((p) => !p)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 whitespace-nowrap transition-colors"
               >
                 {showPreview ? (
                   <>
@@ -304,7 +308,7 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
                   onApplyAcuan(null, defaultColumns);
                   setShowPreview(false);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E05D44]/30 bg-white px-3 py-2 text-xs font-bold text-[#B4402A] hover:bg-[#E05D44]/10 whitespace-nowrap transition-colors"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 Hapus Acuan
@@ -315,7 +319,7 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
             type="button"
             disabled={isParsing}
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60 transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#7BAE99] hover:bg-[#6FA08C] px-4 py-2 text-xs font-bold text-white disabled:opacity-60 transition-colors whitespace-nowrap shadow-xs"
           >
             <Upload className="h-3.5 w-3.5" />
             {isParsing ? 'Memproses...' : acuan ? 'Ganti Format Acuan' : 'Unggah Format Acuan'}
@@ -324,32 +328,32 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
       </div>
 
       {smartFillNotice && (
-        <p className="mt-3 flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
-          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+        <p className="mt-3 flex items-center gap-2 rounded-2xl border border-[#7BAE99]/40 bg-[#7BAE99]/10 px-4 py-2.5 text-xs font-bold text-[#3D6E59]">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{smartFillNotice}</span>
         </p>
       )}
 
       {errorMsg && (
-        <p className="mt-3 text-xs font-medium text-red-700" role="alert">
+        <p className="mt-3 rounded-xl border border-[#E05D44]/30 bg-[#E05D44]/10 px-3.5 py-2 text-xs font-bold text-[#B4402A]" role="alert">
           Terjadi kendala: {errorMsg}
         </p>
       )}
 
       {/* Preview Dokumen Acuan */}
       {acuan && showPreview && (
-        <div className="mt-4 border-t border-slate-200 pt-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <h3 className="text-xs font-semibold text-slate-700">
+        <div className="mt-5 border-t border-slate-100 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 className="text-xs font-extrabold text-slate-800">
               Pratinjau Dokumen Acuan: {acuan.fileName}
             </h3>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {acuan.dataUrl && (
                 <button
                   type="button"
                   disabled={isTranscribing}
                   onClick={handleTranscribeAcuan}
-                  className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#524E92]/30 bg-[#524E92]/10 px-3 py-1.5 text-[11px] font-bold text-[#524E92] hover:bg-[#524E92]/20 disabled:opacity-60 transition-colors"
                 >
                   {isTranscribing ? (
                     <Loader2 className="h-3 w-3 animate-spin" />
@@ -371,31 +375,31 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
             <iframe
               src={acuan.dataUrl}
               title={`Pratinjau ${acuan.fileName}`}
-              className="h-80 w-full rounded border border-slate-200 bg-slate-100"
+              className="h-80 w-full rounded-2xl border border-slate-200 bg-[#F6F7F9]"
             />
           ) : acuan.dataUrl ? (
-            <div className="max-h-96 overflow-auto rounded border border-slate-200 bg-slate-100 p-3">
+            <div className="max-h-96 overflow-auto rounded-2xl border border-slate-200 bg-[#F6F7F9] p-3">
               <img
                 src={acuan.dataUrl}
                 alt={`Pratinjau format acuan ${acuan.fileName}`}
                 referrerPolicy="no-referrer"
-                className="mx-auto max-h-80 object-contain"
+                className="mx-auto max-h-80 object-contain rounded-xl"
               />
             </div>
           ) : acuan.rawHtml ? (
             <div
-              className="max-h-72 overflow-auto rounded border border-slate-200 bg-white p-4 text-xs text-slate-800 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-slate-300 [&_td]:p-1.5 [&_th]:border [&_th]:border-slate-300 [&_th]:bg-slate-100 [&_th]:p-1.5"
+              className="max-h-72 overflow-auto rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-800 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-slate-300 [&_td]:p-1.5 [&_th]:border [&_th]:border-slate-300 [&_th]:bg-[#F6F7F9] [&_th]:p-1.5"
               dangerouslySetInnerHTML={{ __html: acuan.rawHtml }}
             />
           ) : acuan.previewRows.length > 0 || acuan.detectedHeaders.length > 0 ? (
-            <div className="overflow-x-auto rounded border border-slate-200">
+            <div className="overflow-x-auto rounded-2xl border border-slate-200/80">
               <table className="min-w-full border-collapse text-xs">
                 <thead>
-                  <tr className="bg-slate-100 text-slate-800">
+                  <tr className="bg-[#F6F7F9] text-slate-800">
                     {acuan.detectedHeaders.map((h, i) => (
                       <th
                         key={i}
-                        className="border-b border-r border-slate-200 px-3 py-2 text-left font-semibold last:border-r-0"
+                        className="border-b border-r border-slate-200 px-3 py-2.5 text-left font-bold last:border-r-0"
                       >
                         {h}
                       </th>
@@ -408,7 +412,7 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
                       {acuan.detectedHeaders.map((_, cIdx) => (
                         <td
                           key={cIdx}
-                          className="border-r border-slate-100 px-3 py-1.5 text-slate-700 last:border-r-0"
+                          className="border-r border-slate-100 px-3 py-2 text-slate-700 last:border-r-0"
                         >
                           {row[cIdx] || '-'}
                         </td>
@@ -419,13 +423,13 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
               </table>
             </div>
           ) : (
-            <pre className="max-h-60 overflow-auto rounded border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-700 whitespace-pre-wrap">
+            <pre className="max-h-60 overflow-auto rounded-2xl border border-slate-200 bg-[#F6F7F9] p-3.5 font-mono text-xs text-slate-700 whitespace-pre-wrap">
               {acuan.rawText || 'Tidak ada pratinjau teks yang tersedia untuk berkas ini.'}
             </pre>
           )}
           {acuan.dataUrl && acuan.rawText && (
-            <div className="mt-3 rounded border border-slate-200 bg-slate-50 p-3">
-              <p className="mb-1.5 text-[11px] font-semibold text-slate-700">
+            <div className="mt-3 rounded-2xl border border-slate-200 bg-[#F6F7F9] p-3.5">
+              <p className="mb-1.5 text-[11px] font-bold text-slate-700">
                 Hasil Transkripsi Tabel &amp; Rumus (Unicode):
               </p>
               <pre className="max-h-60 overflow-auto font-mono text-xs text-slate-800 whitespace-pre-wrap">
@@ -438,21 +442,21 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
 
       {/* Pemetaan Kolom / Field Format Acuan */}
       {showMapper && (
-        <div className="mt-4 border-t border-slate-200 pt-4">
+        <div className="mt-5 border-t border-slate-100 pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900">
+              <h3 className="text-sm font-extrabold text-slate-900">
                 Pemetaan {itemLabel} Format Acuan
               </h3>
               <p className="text-xs text-slate-500">
                 Sesuaikan nama {itemLabel.toLowerCase()} dan data sumbernya agar hasil ekspor mengikuti format acuan yang diunggah.
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => onUpdateColumns(defaultColumns)}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-[#F6F7F9] transition-colors"
               >
                 <RotateCcw className="h-3 w-3" />
                 Standar Baku
@@ -460,7 +464,7 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
               <button
                 type="button"
                 onClick={handleAddColumn}
-                className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+                className="inline-flex items-center gap-1 rounded-xl bg-[#383F4A] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#2c323b] transition-colors"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Tambah {itemLabel}
@@ -468,31 +472,31 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded border border-slate-200">
+          <div className="overflow-x-auto rounded-2xl border border-slate-200/80">
             <table className="min-w-full border-collapse text-xs">
               <thead>
-                <tr className="bg-slate-50 text-slate-700">
-                  <th className="border-b border-slate-200 px-3 py-2 text-left font-semibold w-14">
+                <tr className="bg-[#F6F7F9] text-slate-800">
+                  <th className="border-b border-slate-200 px-3.5 py-2.5 text-left font-bold w-14">
                     Urut
                   </th>
-                  <th className="border-b border-slate-200 px-3 py-2 text-left font-semibold">
+                  <th className="border-b border-slate-200 px-3.5 py-2.5 text-left font-bold">
                     Label {itemLabel} pada Dokumen
                   </th>
-                  <th className="border-b border-slate-200 px-3 py-2 text-left font-semibold">
+                  <th className="border-b border-slate-200 px-3.5 py-2.5 text-left font-bold">
                     Sumber Data Soal
                   </th>
-                  <th className="border-b border-slate-200 px-3 py-2 text-right font-semibold w-28">
+                  <th className="border-b border-slate-200 px-3.5 py-2.5 text-right font-bold w-28">
                     Aksi
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {columns.map((col, idx) => (
-                  <tr key={col.id} className="bg-white">
-                    <td className="px-3 py-2 font-mono text-slate-500 tabular-nums">
+                  <tr key={col.id} className="bg-white hover:bg-[#F6F7F9]/50 transition-colors">
+                    <td className="px-3.5 py-2.5 font-mono font-bold text-slate-500 tabular-nums">
                       {idx + 1}
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="px-3.5 py-2.5">
                       <input
                         type="text"
                         value={col.headerLabel}
@@ -502,10 +506,10 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
                           );
                           onUpdateColumns(next);
                         }}
-                        className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                        className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-900 focus:border-[#524E92] focus:outline-none"
                       />
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="px-3.5 py-2.5">
                       <div className="flex flex-col gap-1.5 sm:flex-row">
                         <select
                           value={col.mappedField}
@@ -516,7 +520,7 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
                             );
                             onUpdateColumns(next);
                           }}
-                          className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                          className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 focus:border-[#524E92] focus:outline-none"
                         >
                           {FIELD_MAPPING_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value}>
@@ -537,19 +541,19 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
                               );
                               onUpdateColumns(next);
                             }}
-                            className="flex-1 rounded border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                            className="flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs text-slate-900 focus:border-[#524E92] focus:outline-none"
                           />
                         )}
                       </div>
                     </td>
-                    <td className="px-3 py-2 text-right">
+                    <td className="px-3.5 py-2.5 text-right">
                       <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
                           disabled={idx === 0}
                           onClick={() => handleMoveColumn(idx, -1)}
                           title="Geser naik"
-                          className="rounded p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-30"
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-[#F6F7F9] disabled:opacity-30 transition-colors"
                         >
                           <ArrowUp className="h-3.5 w-3.5" />
                         </button>
@@ -558,7 +562,7 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
                           disabled={idx === columns.length - 1}
                           onClick={() => handleMoveColumn(idx, 1)}
                           title="Geser turun"
-                          className="rounded p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-30"
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-[#F6F7F9] disabled:opacity-30 transition-colors"
                         >
                           <ArrowDown className="h-3.5 w-3.5" />
                         </button>
@@ -569,7 +573,7 @@ export const FormatAcuanUploader: React.FC<FormatAcuanUploaderProps> = ({
                             onUpdateColumns(columns.filter((c) => c.id !== col.id))
                           }
                           title="Hapus kolom"
-                          className="rounded p-1 text-red-600 hover:bg-red-50 disabled:opacity-30"
+                          className="rounded-lg p-1.5 text-[#E05D44] hover:bg-[#E05D44]/10 disabled:opacity-30 transition-colors"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>

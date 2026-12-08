@@ -1,10 +1,12 @@
 import React, { useRef, useState } from 'react';
 import {
   ClipboardPaste,
+  Code2,
   ImagePlus,
   Loader2,
   RefreshCw,
   Sparkles,
+  Terminal,
   Trash2,
 } from 'lucide-react';
 import { readAndCompressImageFile, sanitizeSvgMarkup } from '../utils/imageHelpers';
@@ -13,20 +15,25 @@ interface QuestionImageControlProps {
   questionNumber: number;
   gambarUrl?: string;
   kodeSvg?: string;
-  jenisGambar?: 'ai' | 'svg' | 'manual';
+  jenisGambar?: 'ai' | 'svg' | 'manual' | 'matplotlib';
   deskripsiGambar?: string;
   gambarKeterangan?: string;
   gambarPosisi?: 'atas' | 'bawah';
+  codeExecutionPython?: string;
+  codeExecutionOutput?: string;
   onChange: (patch: {
     butuhGambar?: boolean;
-    jenisGambar?: 'ai' | 'svg' | 'manual';
+    jenisGambar?: 'ai' | 'svg' | 'manual' | 'matplotlib';
     deskripsiGambar?: string;
     kodeSvg?: string;
     gambarUrl?: string;
     gambarKeterangan?: string;
     gambarPosisi?: 'atas' | 'bawah';
+    codeExecutionPython?: string;
+    codeExecutionOutput?: string;
   }) => void;
   onRegenerateImage?: () => Promise<void>;
+  onGenerateCodeExecutionChart?: () => Promise<void>;
   isGeneratingImage?: boolean;
   compact?: boolean;
 }
@@ -39,8 +46,11 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
   deskripsiGambar,
   gambarKeterangan,
   gambarPosisi = 'atas',
+  codeExecutionPython,
+  codeExecutionOutput,
   onChange,
   onRegenerateImage,
+  onGenerateCodeExecutionChart,
   isGeneratingImage = false,
   compact = false,
 }) => {
@@ -48,13 +58,15 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isLoadingFile, setIsLoadingFile] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
+  const [isRunningCodeExec, setIsRunningCodeExec] = useState(false);
+  const [showPythonCode, setShowPythonCode] = useState(false);
 
   const cleanSvg =
     kodeSvg && (jenisGambar === 'svg' || !gambarUrl)
       ? sanitizeSvgMarkup(kodeSvg)
       : '';
   const hasImage = Boolean(cleanSvg || gambarUrl);
-  const effectiveGenerating = isGeneratingImage || isRegenerating;
+  const effectiveGenerating = isGeneratingImage || isRegenerating || isRunningCodeExec;
   const isBusy = isLoadingFile || effectiveGenerating;
 
   const handleFile = async (file: File) => {
@@ -95,6 +107,23 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
     }
   };
 
+  const handleCodeExecClick = async () => {
+    if (!onGenerateCodeExecutionChart) return;
+    setErrorMsg(null);
+    setIsRunningCodeExec(true);
+    try {
+      await onGenerateCodeExecutionChart();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Gagal menjalankan Python Code Execution (matplotlib).'
+      );
+    } finally {
+      setIsRunningCodeExec(false);
+    }
+  };
+
   const handleDeleteImage = () => {
     setErrorMsg(null);
     onChange({
@@ -104,6 +133,8 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
       kodeSvg: '',
       gambarUrl: '',
       gambarKeterangan: '',
+      codeExecutionPython: '',
+      codeExecutionOutput: '',
     });
   };
 
@@ -158,17 +189,25 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
     <div
       tabIndex={0}
       onPaste={handlePasteEvent}
-      className="no-print rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2.5 focus:border-blue-600 focus:outline-none"
+      className="no-print rounded-2xl border border-slate-200/80 bg-[#F6F7F9] p-3.5 space-y-2.5 focus:border-[#524E92] focus:outline-none"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <ImagePlus className="h-3.5 w-3.5 text-blue-700 shrink-0" />
-          <span className="text-xs font-semibold text-slate-800">
+        <div className="flex flex-wrap items-center gap-2">
+          <ImagePlus className="h-4 w-4 text-[#524E92] shrink-0" />
+          <span className="text-xs font-bold text-slate-800">
             Gambar / Grafik / Diagram Stimulus
           </span>
           {hasImage && (
-            <span className="rounded bg-indigo-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-800">
-              {jenisGambar === 'svg'
+            <span
+              className={`rounded-lg px-2 py-0.5 font-mono text-[10px] font-bold ${
+                jenisGambar === 'matplotlib'
+                  ? 'bg-[#7BAE99]/20 text-[#3D6E59]'
+                  : 'bg-[#524E92]/15 text-[#524E92]'
+              }`}
+            >
+              {jenisGambar === 'matplotlib'
+                ? 'Python Matplotlib'
+                : jenisGambar === 'svg'
                 ? 'SVG Vektor'
                 : jenisGambar === 'ai'
                 ? 'Gemini Image'
@@ -190,21 +229,38 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
             }}
           />
 
+          {onGenerateCodeExecutionChart && (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={handleCodeExecClick}
+              title="Hitung titik data & plot grafik akurat menggunakan Python matplotlib (Gemini Code Execution)"
+              className="inline-flex items-center gap-1 rounded-xl border border-[#7BAE99]/50 bg-[#7BAE99]/15 px-2.5 py-1.5 text-xs font-bold text-[#3D6E59] hover:bg-[#7BAE99]/25 disabled:opacity-50 transition-colors"
+            >
+              {isRunningCodeExec ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Terminal className="h-3.5 w-3.5" />
+              )}
+              {isRunningCodeExec ? 'Menjalankan Python...' : 'Grafik Python'}
+            </button>
+          )}
+
           {onRegenerateImage && (
             <button
               type="button"
               disabled={isBusy}
               onClick={handleRegenerateClick}
-              className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-xl border border-[#524E92]/30 bg-[#524E92]/10 px-2.5 py-1.5 text-xs font-bold text-[#524E92] hover:bg-[#524E92]/20 disabled:opacity-50 transition-colors"
             >
-              {effectiveGenerating ? (
+              {effectiveGenerating && !isRunningCodeExec ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : hasImage ? (
                 <RefreshCw className="h-3.5 w-3.5" />
               ) : (
                 <Sparkles className="h-3.5 w-3.5" />
               )}
-              {effectiveGenerating
+              {effectiveGenerating && !isRunningCodeExec
                 ? 'Membuat gambar...'
                 : hasImage
                 ? 'Buat ulang gambar'
@@ -216,9 +272,9 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
             type="button"
             disabled={isBusy}
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 transition-colors"
           >
-            <ImagePlus className="h-3.5 w-3.5 text-blue-700" />
+            <ImagePlus className="h-3.5 w-3.5 text-[#7BAE99]" />
             {isLoadingFile ? 'Memuat...' : 'Upload gambar sendiri'}
           </button>
 
@@ -228,7 +284,7 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
               disabled={isBusy}
               onClick={handleClipboardButton}
               title="Tempel gambar dari clipboard (atau tekan Ctrl+V di kotak ini)"
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 transition-colors"
             >
               <ClipboardPaste className="h-3.5 w-3.5 text-slate-600" />
               Tempel Gambar
@@ -240,7 +296,7 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
               type="button"
               disabled={isBusy}
               onClick={handleDeleteImage}
-              className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-xl border border-[#E05D44]/30 bg-white px-2.5 py-1.5 text-xs font-bold text-[#B4402A] hover:bg-[#E05D44]/10 disabled:opacity-50 transition-colors"
             >
               <Trash2 className="h-3.5 w-3.5" />
               Hapus gambar
@@ -250,14 +306,14 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
       </div>
 
       {errorMsg && (
-        <p className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800">
+        <p className="rounded-xl border border-[#E05D44]/30 bg-[#E05D44]/10 px-3 py-1.5 text-[11px] font-bold text-[#B4402A]">
           {errorMsg}
         </p>
       )}
 
       {hasImage ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 items-start">
-          <div className="sm:col-span-5 rounded-md border border-slate-200 bg-white p-2 flex items-center justify-center">
+          <div className="sm:col-span-5 rounded-xl border border-slate-200 bg-white p-2.5 flex items-center justify-center">
             {cleanSvg ? (
               <div
                 className={`${
@@ -271,14 +327,14 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
                 alt={gambarKeterangan || `Gambar soal ${questionNumber}`}
                 className={`${
                   compact ? 'max-h-36' : 'max-h-48'
-                } w-auto max-w-full object-contain`}
+                } w-auto max-w-full object-contain rounded`}
               />
             )}
           </div>
 
-          <div className="sm:col-span-7 space-y-2">
+          <div className="sm:col-span-7 space-y-2.5">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-700">
+              <label className="block text-[11px] font-bold text-slate-700">
                 Keterangan / Judul Gambar (Opsional)
               </label>
               <input
@@ -286,12 +342,12 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
                 placeholder="Contoh: Gambar 1. Diagram struktur sel hewan"
                 value={gambarKeterangan || ''}
                 onChange={(e) => onChange({ gambarKeterangan: e.target.value })}
-                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-700 focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-[#524E92] focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-slate-700">
+              <label className="block text-[11px] font-bold text-slate-700">
                 Letak Gambar pada Naskah Soal
               </label>
               <select
@@ -301,7 +357,7 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
                     gambarPosisi: e.target.value as 'atas' | 'bawah',
                   })
                 }
-                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-700 focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 focus:border-[#524E92] focus:outline-none"
               >
                 <option value="atas">
                   Di Atas Teks Soal (Stimulus Pembuka)
@@ -318,11 +374,40 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
                 {deskripsiGambar}
               </p>
             )}
+
+            {(codeExecutionPython || codeExecutionOutput) && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowPythonCode((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#3D6E59] hover:underline"
+                >
+                  <Code2 className="h-3.5 w-3.5" />
+                  {showPythonCode
+                    ? 'Sembunyikan Kode Python & Output'
+                    : 'Lihat Kode Python & Verifikasi (Code Execution)'}
+                </button>
+                {showPythonCode && (
+                  <div className="mt-1.5 space-y-1.5 rounded-xl border border-slate-200 bg-[#383F4A] p-2.5 text-[10px] font-mono text-slate-100">
+                    {codeExecutionOutput && (
+                      <div className="rounded-lg bg-slate-900/50 px-2 py-1 text-[#7BAE99] whitespace-pre-wrap">
+                        {codeExecutionOutput}
+                      </div>
+                    )}
+                    {codeExecutionPython && (
+                      <pre className="max-h-40 overflow-auto whitespace-pre-wrap leading-relaxed">
+                        {codeExecutionPython}
+                      </pre>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       ) : (
         <p className="text-[11px] text-slate-500">
-          Klik <strong className="text-indigo-700">Buat gambar otomatis</strong> untuk membuat diagram SVG/gambar Gemini sesuai soal &amp; indikator, atau unggah manual (PNG, JPG, WebP, SVG) / tempel <span className="font-mono font-semibold text-slate-700">Ctrl+V</span>.
+          Klik <strong className="text-[#524E92]">Buat gambar otomatis</strong> untuk membuat diagram SVG/gambar Gemini sesuai soal &amp; indikator, atau unggah manual (PNG, JPG, WebP, SVG) / tempel <span className="font-mono font-bold text-slate-700">Ctrl+V</span>.
         </p>
       )}
     </div>

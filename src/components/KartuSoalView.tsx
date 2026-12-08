@@ -53,7 +53,10 @@ import {
   downloadTemplateAcuanKartuSoal,
   resolveQuestionFieldValue,
 } from '../utils/exportHelpers';
-import { regenerateQuestionImage } from '../utils/aiQuestionGenerator';
+import {
+  generateCodeExecutionChart,
+  regenerateQuestionImage,
+} from '../utils/aiQuestionGenerator';
 import { useMathFieldEditor } from '../hooks/useMathFieldEditor';
 import { DocumentSignatureBlock } from './DocumentSignatureBlock';
 import { FormatAcuanUploader } from './FormatAcuanUploader';
@@ -293,7 +296,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
               updateQuestion(q.id, { kdCp: next })
             )}
             onChange={(e) => updateQuestion(q.id, { kdCp: e.target.value })}
-            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
+            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
           />
         );
       case 'tujuanPembelajaran': {
@@ -312,7 +315,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
             onChange={(e) =>
               updateQuestion(q.id, { tujuanPembelajaran: e.target.value })
             }
-            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
+            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
           />
         );
       }
@@ -325,7 +328,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
               updateQuestion(q.id, { materi: next })
             )}
             onChange={(e) => updateQuestion(q.id, { materi: e.target.value })}
-            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0"
+            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0"
           />
         );
       case 'indikator':
@@ -337,7 +340,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
               updateQuestion(q.id, { indikator: next })
             )}
             onChange={(e) => updateQuestion(q.id, { indikator: e.target.value })}
-            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
+            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
           />
         );
       case 'tingkatanSoal': {
@@ -357,7 +360,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                 levelKognitif: nextLevel,
               });
             }}
-            className="rounded border border-transparent bg-transparent px-1.5 py-1 font-mono text-xs font-semibold text-blue-700 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:appearance-none print:border-none print:p-0"
+            className="rounded-lg border border-transparent bg-transparent px-1.5 py-1 font-mono text-xs font-semibold text-[#524E92] hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:appearance-none print:border-none print:p-0"
           >
             <option value="LOTS">LOTS</option>
             <option value="MOTS">MOTS</option>
@@ -376,7 +379,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                 tingkatanSoal: tierFromCognitiveLevel(nextLevel),
               });
             }}
-            className="rounded border border-transparent bg-transparent px-1.5 py-1 font-mono text-xs font-semibold text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:appearance-none print:border-none print:p-0"
+            className="rounded border border-transparent bg-transparent px-1.5 py-1 font-mono text-xs font-semibold text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:appearance-none print:border-none print:p-0"
           >
             {LEVEL_KOGNITIF_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -392,7 +395,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
             onChange={(e) =>
               updateQuestion(q.id, { type: e.target.value as QuestionType })
             }
-            className="rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:appearance-none print:border-none print:p-0"
+            className="rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:appearance-none print:border-none print:p-0"
           >
             {(Object.keys(SHORT_LABEL_JENIS_SOAL) as QuestionType[]).map((t) => (
               <option key={t} value={t}>
@@ -410,7 +413,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
               updateQuestion(q.id, { sumberBuku: next })
             )}
             onChange={(e) => updateQuestion(q.id, { sumberBuku: e.target.value })}
-            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0"
+            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0"
           />
         );
       case 'pembahasan': {
@@ -424,7 +427,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
               updateQuestion(q.id, { pembahasan: next })
             )}
             onChange={(e) => updateQuestion(q.id, { pembahasan: e.target.value })}
-            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
+            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
           />
         );
       }
@@ -436,7 +439,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
             onChange={(e) =>
               onUpdateMetadata({ ...metadata, namaSekolah: e.target.value })
             }
-            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0"
+            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0"
           />
         );
       case 'penyusun':
@@ -447,7 +450,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
             onChange={(e) =>
               onUpdateMetadata({ ...metadata, penyusun: e.target.value })
             }
-            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0"
+            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0"
           />
         );
       case 'tahunAjaran':
@@ -458,7 +461,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
             onChange={(e) =>
               onUpdateMetadata({ ...metadata, tahunAjaran: e.target.value })
             }
-            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0"
+            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0"
           />
         );
       case 'alokasiWaktu':
@@ -469,7 +472,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
             onChange={(e) =>
               onUpdateMetadata({ ...metadata, alokasiWaktu: e.target.value })
             }
-            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0"
+            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0"
           />
         );
       case 'custom': {
@@ -497,7 +500,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                 },
               })
             }
-            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
+            className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:p-0 print:resize-none"
           />
         );
       }
@@ -527,16 +530,16 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
       />
 
       {/* Toolbar Navigasi, Simbol Matematika & Download Kartu Soal */}
-      <section className="no-print rounded-2xl border-t-4 border-t-amber-500 border-x border-b border-slate-200/90 bg-white px-5 py-4 shadow-sm space-y-3.5">
+      <section className="no-print rounded-3xl border border-slate-200/80 bg-white px-5 py-5 sm:px-7 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
+            <div className="flex items-center gap-1 rounded-2xl bg-[#F6F7F9] p-1 border border-slate-200/60">
               <button
                 type="button"
                 onClick={() => setViewMode('single')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
+                className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
                   viewMode === 'single'
-                    ? 'bg-amber-500 text-white shadow-xs'
+                    ? 'bg-[#383F4A] text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -545,9 +548,9 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
               <button
                 type="button"
                 onClick={() => setViewMode('all')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
+                className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
                   viewMode === 'all'
-                    ? 'bg-amber-500 text-white shadow-xs'
+                    ? 'bg-[#383F4A] text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -562,14 +565,14 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                   disabled={safeIndex <= 0}
                   onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
                   aria-label="Kartu sebelumnya"
-                  className="rounded-xl border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors shadow-2xs"
+                  className="rounded-xl border border-slate-200 bg-white p-2 text-slate-700 hover:bg-[#F6F7F9] disabled:opacity-40 transition-colors"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
                 <select
                   value={safeIndex}
                   onChange={(e) => setActiveIndex(Number(e.target.value))}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs font-bold text-slate-900 focus:border-amber-600 focus:outline-none shadow-2xs"
+                  className="max-w-[240px] sm:max-w-xs rounded-xl border border-slate-200 bg-[#F6F7F9]/60 px-3 py-2 font-mono text-xs font-bold text-slate-900 focus:border-[#524E92] focus:bg-white focus:outline-none"
                 >
                   {questions.map((q, idx) => (
                     <option key={q.id} value={idx}>
@@ -584,7 +587,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                     setActiveIndex((i) => Math.min(questions.length - 1, i + 1))
                   }
                   aria-label="Kartu berikutnya"
-                  className="rounded-xl border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors shadow-2xs"
+                  className="rounded-xl border border-slate-200 bg-white p-2 text-slate-700 hover:bg-[#F6F7F9] disabled:opacity-40 transition-colors"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
@@ -596,10 +599,10 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
             <button
               type="button"
               onClick={() => setShowMathBar((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap shadow-2xs ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-all whitespace-nowrap ${
                 showMathBar
-                  ? 'border-amber-600 bg-amber-600 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-amber-50/70 hover:text-amber-800 hover:border-amber-300'
+                  ? 'border-[#524E92] bg-[#524E92] text-white shadow-xs'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-[#F6F7F9]'
               }`}
             >
               <Calculator className="h-3.5 w-3.5" />
@@ -609,31 +612,31 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
               type="button"
               disabled={isExportingPdf}
               onClick={handleExportPdf}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/80 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 hover:border-rose-300 disabled:opacity-60 whitespace-nowrap transition-all shadow-2xs"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E05D44]/30 bg-[#E05D44]/10 px-3.5 py-2 text-xs font-bold text-[#B4402A] hover:bg-[#E05D44]/20 disabled:opacity-60 whitespace-nowrap transition-all"
             >
-              <FileDown className="h-3.5 w-3.5 text-rose-600" />
+              <FileDown className="h-3.5 w-3.5" />
               {isExportingPdf ? 'Menyiapkan PDF...' : 'Download PDF'}
             </button>
             <button
               type="button"
               onClick={handleExportWord}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/80 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 hover:border-blue-300 whitespace-nowrap transition-all shadow-2xs"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#524E92]/30 bg-[#524E92]/10 px-3.5 py-2 text-xs font-bold text-[#524E92] hover:bg-[#524E92]/20 whitespace-nowrap transition-all"
             >
-              <FileText className="h-3.5 w-3.5 text-blue-600" />
+              <FileText className="h-3.5 w-3.5" />
               Download Word
             </button>
             <button
               type="button"
               onClick={() => downloadKartuSoalExcel(metadata, questions, fields)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 hover:border-emerald-300 whitespace-nowrap transition-all shadow-2xs"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#7BAE99]/40 bg-[#7BAE99]/15 px-3.5 py-2 text-xs font-bold text-[#3D6E59] hover:bg-[#7BAE99]/25 whitespace-nowrap transition-all"
             >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+              <FileSpreadsheet className="h-3.5 w-3.5" />
               Download Excel
             </button>
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:shadow whitespace-nowrap transition-all"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#7BAE99] hover:bg-[#6FA08C] px-4 py-2 text-xs font-bold text-white shadow-xs whitespace-nowrap transition-all"
             >
               <Printer className="h-3.5 w-3.5" />
               Cetak
@@ -644,7 +647,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
         {exportError && (
           <p
             role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-medium text-red-800"
+            className="rounded-2xl border border-[#E05D44]/30 bg-[#E05D44]/10 px-4 py-2.5 text-xs font-bold text-[#B4402A]"
           >
             {exportError}
           </p>
@@ -660,10 +663,10 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
       </section>
 
       {/* Lembar Kartu Soal */}
-      <div className="space-y-8">
+      <div className="space-y-6">
         {displayedQuestions.length === 0 && (
-          <div className="rounded-xl border border-slate-200 bg-white px-6 py-12 text-center shadow-xs">
-            <p className="text-sm font-semibold text-slate-700">
+          <div className="rounded-3xl border border-slate-200/80 bg-white px-6 py-12 text-center shadow-xs">
+            <p className="text-sm font-bold text-slate-800">
               Belum ada Kartu Soal aktif.
             </p>
             <p className="mt-1 text-xs text-slate-500">
@@ -681,22 +684,22 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
           return (
             <article
               key={q.id}
-              className={`rounded-xl border border-slate-300 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] print:rounded-none print:border-slate-800 print:p-5 print:shadow-none print-break-inside-avoid ${
+              className={`rounded-3xl border border-slate-200/80 bg-white p-5 sm:p-7 shadow-xs print:rounded-none print:border-slate-800 print:p-5 print:shadow-none print-break-inside-avoid ${
                 viewMode === 'all' && cardIdx < displayedQuestions.length - 1
                   ? 'print-break-after'
                   : ''
               }`}
             >
               {/* Kop Kartu Soal */}
-              <div className="border-b-2 border-slate-800 pb-3 text-center">
-                <h3 className="text-base font-bold tracking-wide text-slate-900 uppercase">
+              <div className="border-b-2 border-slate-800 pb-3.5 text-center">
+                <h3 className="text-base font-extrabold tracking-wide text-slate-900 uppercase">
                   Kartu Soal {SHORT_LABEL_JENIS_SOAL[q.type]}
                 </h3>
                 <p className="text-xs font-medium text-slate-700">
                   {metadata.namaSekolah} · {metadata.kurikulum} · Tahun Ajaran{' '}
                   {metadata.tahunAjaran}
                 </p>
-                <p className="mt-0.5 text-xs font-medium text-blue-700">
+                <p className="mt-0.5 text-xs font-semibold text-[#524E92] print:text-slate-700">
                   {metadata.cpAcuanRegulasi ||
                     analyzeCpForSubjectAndPhase(
                       metadata.mataPelajaran,
@@ -707,21 +710,21 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
               </div>
 
               {/* Identitas Kartu */}
-              <div className="mt-4 grid grid-cols-1 gap-x-6 gap-y-1.5 rounded-lg border border-slate-300 bg-slate-50/70 p-3 text-xs sm:grid-cols-2 print:rounded-none print:bg-white">
+              <div className="mt-4 grid grid-cols-1 gap-x-6 gap-y-1.5 rounded-2xl border border-slate-200/80 bg-[#F6F7F9] p-4 text-xs sm:grid-cols-2 print:rounded-none print:border-slate-300 print:bg-white">
                 <div className="flex gap-2">
-                  <span className="w-32 font-semibold text-slate-700 shrink-0">
+                  <span className="w-32 font-bold text-slate-700 shrink-0">
                     Mata Pelajaran
                   </span>
                   <span className="text-slate-900">: {metadata.mataPelajaran}</span>
                 </div>
                 <div className="flex gap-2">
-                  <span className="w-32 font-semibold text-slate-700 shrink-0">
+                  <span className="w-32 font-bold text-slate-700 shrink-0">
                     Kurikulum
                   </span>
                   <span className="text-slate-900">: {metadata.kurikulum}</span>
                 </div>
                 <div className="flex gap-2">
-                  <span className="w-32 font-semibold text-slate-700 shrink-0">
+                  <span className="w-32 font-bold text-slate-700 shrink-0">
                     Kelas / Fase
                   </span>
                   <span className="text-slate-900">
@@ -729,7 +732,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                   </span>
                 </div>
                 <div className="flex gap-2">
-                  <span className="w-32 font-semibold text-slate-700 shrink-0">
+                  <span className="w-32 font-bold text-slate-700 shrink-0">
                     Nomor Soal
                   </span>
                   <span className="font-mono font-bold text-slate-900 tabular-nums">
@@ -737,13 +740,13 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                   </span>
                 </div>
                 <div className="flex gap-2">
-                  <span className="w-32 font-semibold text-slate-700 shrink-0">
+                  <span className="w-32 font-bold text-slate-700 shrink-0">
                     Penyusun
                   </span>
                   <span className="text-slate-900">: {metadata.penyusun}</span>
                 </div>
                 <div className="flex gap-2">
-                  <span className="w-32 font-semibold text-slate-700 shrink-0">
+                  <span className="w-32 font-bold text-slate-700 shrink-0">
                     Bentuk Soal
                   </span>
                   <span className="text-slate-900">
@@ -751,35 +754,37 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                   </span>
                 </div>
                 <div className="flex gap-2">
-                  <span className="w-32 font-semibold text-slate-700 shrink-0">
+                  <span className="w-32 font-bold text-slate-700 shrink-0">
                     Tingkatan Soal
                   </span>
-                  <span className="font-mono font-semibold text-blue-700">
+                  <span className="font-mono font-bold text-[#524E92] print:text-slate-900">
                     : {q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif)}
                   </span>
                 </div>
               </div>
 
               {/* Tabel Field Acuan Kartu Soal */}
-              <table className="mt-4 w-full border-collapse border border-slate-300 text-xs">
-                <tbody>
-                  {fields.map((f) => (
-                    <tr key={f.id} className="border-b border-slate-300 align-top">
-                      <th className="w-1/3 border-r border-slate-300 bg-slate-50 px-3 py-2 text-left font-semibold text-slate-800 print:bg-white">
-                        {f.headerLabel}
-                      </th>
-                      <td className="px-2.5 py-1.5 text-slate-900">
-                        {renderFieldValueControl(q, f)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="mt-4 overflow-x-auto rounded-2xl border border-slate-200/80 print:rounded-none print:border-slate-300">
+                <table className="w-full border-collapse text-xs">
+                  <tbody>
+                    {fields.map((f) => (
+                      <tr key={f.id} className="border-b border-slate-200 last:border-b-0 align-top print:border-slate-300">
+                        <th className="w-1/3 border-r border-slate-200 bg-[#F6F7F9] px-3.5 py-2.5 text-left font-bold text-slate-800 print:bg-white print:border-slate-300">
+                          {f.headerLabel}
+                        </th>
+                        <td className="px-3 py-2 text-slate-900">
+                          {renderFieldValueControl(q, f)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
               {/* Kotak Rumusan Butir Soal */}
-              <div className="mt-4 rounded-lg border border-slate-300 overflow-hidden print:rounded-none">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 bg-slate-100 px-3.5 py-2 print:bg-slate-50">
-                  <span className="text-xs font-bold text-slate-900 uppercase">
+              <div className="mt-4 rounded-2xl border border-slate-200/80 overflow-hidden print:rounded-none print:border-slate-300">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-[#F6F7F9] px-4 py-2.5 print:bg-slate-50 print:border-slate-300">
+                  <span className="text-xs font-extrabold text-slate-900 uppercase">
                     Rumusan Butir Soal (Nomor {q.nomor})
                   </span>
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -787,12 +792,12 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                       type="button"
                       onClick={() => regenerateFromIndikator(q.id)}
                       title="Buat atau perbarui butir soal mengikuti petunjuk Indikator Soal"
-                      className="no-print inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 transition-colors"
+                      className="no-print inline-flex items-center gap-1 rounded-xl border border-[#524E92]/30 bg-[#524E92]/10 px-2.5 py-1 text-[11px] font-bold text-[#524E92] hover:bg-[#524E92]/20 transition-colors"
                     >
                       <Sparkles className="h-3 w-3" />
                       Buat Soal Sesuai Indikator
                     </button>
-                    <span className="font-mono text-xs font-semibold text-slate-700 tabular-nums">
+                    <span className="font-mono text-xs font-bold text-slate-700 tabular-nums">
                       Tingkatan {q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif)} · Level {q.levelKognitif} · Bobot {q.bobot}
                     </span>
                   </div>
@@ -818,7 +823,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                     onChange={(e) =>
                       updateQuestion(q.id, { rumusanSoal: e.target.value })
                     }
-                    className="w-full rounded-md border border-slate-200/80 p-2 text-sm text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none print:border-none print:p-0 print:resize-none"
+                    className="w-full rounded-xl border border-slate-200/80 p-2.5 text-sm text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none print:border-none print:p-0 print:resize-none"
                   />
 
                   {q.gambarPosisi === 'bawah' && (
@@ -831,7 +836,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                     />
                   )}
 
-                  <div className="no-print pt-2 border-t border-slate-200">
+                  <div className="no-print pt-2 border-t border-slate-100">
                     <QuestionImageControl
                       questionNumber={q.nomor}
                       gambarUrl={q.gambarUrl}
@@ -839,9 +844,15 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                       jenisGambar={q.jenisGambar}
                       gambarKeterangan={q.gambarKeterangan}
                       gambarPosisi={q.gambarPosisi}
+                      codeExecutionPython={q.codeExecutionPython}
+                      codeExecutionOutput={q.codeExecutionOutput}
                       onChange={(patch) => updateQuestion(q.id, patch)}
                       onRegenerateImage={async () => {
                         const patch = await regenerateQuestionImage(q, metadata);
+                        updateQuestion(q.id, patch);
+                      }}
+                      onGenerateCodeExecutionChart={async () => {
+                        const patch = await generateCodeExecutionChart(q, metadata);
                         updateQuestion(q.id, patch);
                       }}
                     />
@@ -862,9 +873,9 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                                 })
                               }
                               title={`Jadikan ${optKey} sebagai kunci`}
-                              className="no-print text-blue-700"
+                              className="no-print accent-[#7BAE99] text-[#7BAE99]"
                             />
-                            <span className="font-mono font-semibold text-slate-800">
+                            <span className="font-mono font-bold text-slate-800">
                               {optKey}.
                             </span>
                             <input
@@ -888,7 +899,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                                   },
                                 })
                               }
-                              className="flex-1 rounded-md border border-slate-200/80 px-2 py-1 text-sm text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none print:border-none print:p-0"
+                              className="flex-1 rounded-xl border border-slate-200/80 px-2.5 py-1.5 text-sm text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none print:border-none print:p-0"
                             />
                           </div>
                         )
@@ -898,7 +909,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleToggleOptionE(q)}
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-[#F6F7F9] transition-colors"
                         >
                           {q.useOptionE ? 'Hapus Opsi E' : '+ Tambah Opsi E'}
                         </button>
@@ -907,32 +918,32 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                   )}
 
                   {q.type === 'JAWABAN_SINGKAT' && (
-                    <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                    <div className="rounded-xl border border-dashed border-slate-300 bg-[#F6F7F9] px-3.5 py-2.5 text-xs text-slate-600 print:rounded-none print:bg-white">
                       Area Jawaban Siswa: ........................................................................
                     </div>
                   )}
 
                   {q.type === 'MENJODOHKAN' && (
                     <div className="space-y-2">
-                      <div className="overflow-x-auto">
-                        <table className="w-full border-collapse border border-slate-300 text-xs">
+                      <div className="overflow-x-auto rounded-xl border border-slate-200/80 print:rounded-none print:border-slate-300">
+                        <table className="w-full border-collapse text-xs">
                           <thead>
-                            <tr className="bg-slate-50">
-                              <th className="border border-slate-300 px-3 py-1.5 text-left">
+                            <tr className="bg-[#F6F7F9] print:bg-slate-50">
+                              <th className="border-b border-r border-slate-200 px-3 py-2 text-left font-bold print:border-slate-300">
                                 Premis / Pernyataan (Kolom A)
                               </th>
-                              <th className="border border-slate-300 px-3 py-1.5 text-left">
+                              <th className="border-b border-r border-slate-200 px-3 py-2 text-left font-bold print:border-slate-300 last:border-r-0">
                                 Pasangan Benar (Kolom B)
                               </th>
-                              <th className="no-print w-12 border border-slate-300 px-2 py-1.5 text-center">
+                              <th className="no-print w-12 border-b border-slate-200 px-2 py-2 text-center font-bold">
                                 Hapus
                               </th>
                             </tr>
                           </thead>
                           <tbody>
                             {q.pasanganMenjodohkan.map((pair, idx) => (
-                              <tr key={pair.id}>
-                                <td className="border border-slate-300 px-2 py-1">
+                              <tr key={pair.id} className="border-b border-slate-200 last:border-b-0 print:border-slate-300">
+                                <td className="border-r border-slate-200 px-2.5 py-1.5 print:border-slate-300">
                                   <div className="flex items-center gap-1.5">
                                     <span className="font-mono text-slate-500">
                                       {idx + 1}.
@@ -962,11 +973,11 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                                             ),
                                         })
                                       }
-                                      className="w-full rounded border border-transparent px-1 py-0.5 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:outline-none print:border-none print:p-0"
+                                      className="w-full rounded-lg border border-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:outline-none print:border-none print:p-0"
                                     />
                                   </div>
                                 </td>
-                                <td className="border border-slate-300 px-2 py-1">
+                                <td className="border-r border-slate-200 px-2.5 py-1.5 print:border-slate-300 last:border-r-0">
                                   <input
                                     type="text"
                                     value={pair.match}
@@ -992,10 +1003,10 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                                           ),
                                       })
                                     }
-                                    className="w-full rounded border border-transparent px-1 py-0.5 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:outline-none print:border-none print:p-0"
+                                    className="w-full rounded-lg border border-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:outline-none print:border-none print:p-0"
                                   />
                                 </td>
-                                <td className="no-print border border-slate-300 px-2 py-1 text-center">
+                                <td className="no-print px-2 py-1.5 text-center">
                                   <button
                                     type="button"
                                     disabled={q.pasanganMenjodohkan.length <= 1}
@@ -1003,7 +1014,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                                       handleRemoveMatchingPair(q, pair.id)
                                     }
                                     title="Hapus pasangan"
-                                    className="rounded p-1 text-red-600 hover:bg-red-50 disabled:opacity-30"
+                                    className="rounded-lg p-1 text-[#E05D44] hover:bg-[#E05D44]/10 disabled:opacity-30"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </button>
@@ -1018,7 +1029,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleAddMatchingPair(q)}
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-[#F6F7F9] transition-colors"
                         >
                           <Plus className="h-3.5 w-3.5" />
                           Tambah Pasangan
@@ -1030,10 +1041,10 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
               </div>
 
               {/* Kunci, Pembahasan & Catatan Telaah */}
-              <div className="mt-4 grid grid-cols-1 rounded-lg border border-slate-300 sm:grid-cols-2 overflow-hidden print:rounded-none">
-                <div className="border-b border-slate-300 p-3.5 sm:border-b-0 sm:border-r space-y-2.5">
+              <div className="mt-4 grid grid-cols-1 rounded-2xl border border-slate-200/80 sm:grid-cols-2 overflow-hidden print:rounded-none print:border-slate-300">
+                <div className="border-b border-slate-200/80 p-4 sm:border-b-0 sm:border-r space-y-2.5 print:border-slate-300">
                   <div>
-                    <p className="text-xs font-bold text-slate-800">
+                    <p className="text-xs font-extrabold text-slate-800">
                       Kunci Jawaban / Pedoman Penskoran
                     </p>
                     {q.type === 'JAWABAN_SINGKAT' ? (
@@ -1047,7 +1058,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                         onChange={(e) =>
                           updateQuestion(q.id, { kunciSingkat: e.target.value })
                         }
-                        className="mt-1.5 w-full rounded-md border border-slate-200 bg-slate-50/70 p-2 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:bg-white print:p-0"
+                        className="mt-1.5 w-full rounded-xl border border-slate-200 bg-[#F6F7F9] p-2.5 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:bg-white print:p-0"
                       />
                     ) : q.type === 'ESAY' ? (
                       <textarea
@@ -1060,17 +1071,17 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                         onChange={(e) =>
                           updateQuestion(q.id, { kunciEsai: e.target.value })
                         }
-                        className="mt-1.5 w-full rounded-md border border-slate-200 bg-slate-50/70 p-2 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:bg-white print:p-0 print:resize-none"
+                        className="mt-1.5 w-full rounded-xl border border-slate-200 bg-[#F6F7F9] p-2.5 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:bg-white print:p-0 print:resize-none"
                       />
                     ) : (
-                      <p className="mt-1.5 whitespace-pre-line text-xs text-slate-900">
+                      <p className="mt-1.5 whitespace-pre-line text-xs font-medium text-slate-900">
                         {kunciText}
                       </p>
                     )}
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700">
+                    <label className="block text-xs font-bold text-slate-700">
                       Pembahasan / Langkah Penyelesaian
                     </label>
                     <textarea
@@ -1084,14 +1095,14 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                       onChange={(e) =>
                         updateQuestion(q.id, { pembahasan: e.target.value })
                       }
-                      className="mt-1 w-full rounded-md border border-slate-200 bg-slate-50/70 p-2 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:bg-white print:p-0 print:resize-none"
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F6F7F9] p-2.5 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:bg-white print:p-0 print:resize-none"
                     />
                   </div>
                 </div>
 
-                <div className="p-3.5">
-                  <label className="block text-xs font-bold text-slate-800">
-                    Catatan Telaah & Keputusan
+                <div className="p-4">
+                  <label className="block text-xs font-extrabold text-slate-800">
+                    Catatan Telaah &amp; Keputusan
                   </label>
                   <textarea
                     rows={5}
@@ -1103,7 +1114,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
                     onChange={(e) =>
                       updateQuestion(q.id, { catatanTelaah: e.target.value })
                     }
-                    className="mt-1.5 w-full rounded-md border border-slate-200 bg-slate-50/70 p-2 text-xs text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:outline-none print:border-none print:bg-white print:p-0 print:resize-none"
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-[#F6F7F9] p-2.5 text-xs text-slate-900 hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:border-none print:bg-white print:p-0 print:resize-none"
                   />
                 </div>
               </div>
@@ -1112,7 +1123,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
         })}
 
         {questions.length > 0 && (
-          <section className="rounded-xl border border-slate-200/90 bg-white px-6 pb-6 pt-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)] print:rounded-none print:border-0 print:px-0 print:shadow-none">
+          <section className="rounded-3xl border border-slate-200/80 bg-white px-6 pb-6 pt-2 shadow-xs print:rounded-none print:border-0 print:px-0 print:shadow-none">
             <DocumentSignatureBlock
               metadata={metadata}
               className="mt-2 border-t-0 pt-4"

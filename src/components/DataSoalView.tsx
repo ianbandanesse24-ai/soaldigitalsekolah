@@ -16,6 +16,7 @@ import {
   Plus,
   RefreshCw,
   Sparkles,
+  Terminal,
   Trash2,
   UserCheck,
 } from 'lucide-react';
@@ -1037,29 +1038,30 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Menu Utama: Profil Guru & Identitas Pengajaran (Tersinkron Otomatis) */}
-      <section className="rounded-2xl border-t-4 border-t-indigo-600 border-x border-b border-slate-200/90 bg-gradient-to-b from-indigo-50/20 via-white to-white p-6 shadow-sm space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200/80 pb-4">
+      <section className="rounded-3xl border border-slate-200/80 bg-white p-5 sm:p-7 shadow-xs space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
           <div className="flex items-start gap-3.5">
-            <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-blue-700 text-white shadow-sm border border-indigo-500/30">
+            <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#524E92] text-white shadow-xs">
               <UserCheck className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold tracking-tight text-slate-900">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-extrabold tracking-tight text-slate-900">
                   Menu Utama — Profil Guru &amp; Identitas Pengajaran
                 </h2>
-                <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800">
-                  UTAMA
+                <span className="text-xs font-medium text-slate-400">·</span>
+                <span className="text-xs font-semibold text-[#524E92]">
+                  Utama
                 </span>
               </div>
-              <p className="mt-0.5 text-xs text-slate-600">
+              <p className="mt-0.5 text-xs text-slate-500">
                 Isi data guru, mata pelajaran, dan kelas/fase di sini. Seluruh isian otomatis tersinkron ke pengaturan Data Soal, acuan CP, Kisi-Kisi, Kartu Soal, dan Kumpulan Soal.
               </p>
             </div>
           </div>
 
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 whitespace-nowrap shadow-2xs">
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+          <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#7BAE99]/15 px-3 py-1.5 text-xs font-bold text-[#3D6E59] whitespace-nowrap">
+            <CheckCircle2 className="h-3.5 w-3.5 text-[#7BAE99]" />
             Sinkronisasi Otomatis Aktif
           </span>
         </div>
@@ -1079,7 +1081,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               placeholder="Contoh: Budi Santoso, S.Pd., Gr."
               value={metadata.penyusun}
               onChange={(e) => handleTeacherNameChange(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-[#F6F7F9]/50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
             />
           </div>
 
@@ -1096,7 +1098,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               placeholder="Contoh: 19870412 201101 1 004"
               value={metadata.nipPenyusun}
               onChange={(e) => handleTeacherNipChange(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-blue-700 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-[#F6F7F9]/50 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
             />
           </div>
 
@@ -1115,7 +1117,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               onChange={(e) =>
                 onUpdateMetadata({ ...metadata, namaSekolah: e.target.value })
               }
-              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-[#F6F7F9]/50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
             />
           </div>
         </div>
@@ -1147,7 +1149,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   );
                 }
               }}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-[#F6F7F9]/50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
             >
               {(
                 [
@@ -1200,7 +1202,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                       cpAcuanRingkasan: analysis.summary,
                     });
                   }}
-                  className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900 focus:border-blue-700 focus:outline-none"
+                  className="flex-1 rounded-xl border border-slate-200 bg-[#F6F7F9]/50 px-3.5 py-2 text-sm text-slate-900 focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
                 />
                 <button
                   type="button"
@@ -1213,7 +1215,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                       true
                     )
                   }
-                  className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 whitespace-nowrap"
+                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 shadow-xs transition-all whitespace-nowrap"
                 >
                   Sinkron
                 </button>
@@ -1225,7 +1227,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
             <span className="block text-xs font-semibold text-slate-900">
               Kelas / Fase SMA (Tersinkron Otomatis)
             </span>
-            <div className="mt-1.5 grid grid-cols-2 gap-2">
+            <div className="mt-1.5 grid grid-cols-2 gap-2.5">
               <div>
                 <label htmlFor="profil-kelas" className="sr-only">
                   Kelas SMA
@@ -1234,7 +1236,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   id="profil-kelas"
                   value={metadata.kelas}
                   onChange={(e) => handleKelasChange(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 bg-[#F6F7F9]/50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
                 >
                   {DAFTAR_KELAS.map((k) => (
                     <option key={k.label} value={k.label}>
@@ -1251,7 +1253,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   id="profil-fase"
                   value={metadata.fase}
                   onChange={(e) => handleFaseChange(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 bg-[#F6F7F9]/50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
                 >
                   {DAFTAR_FASE.map((f) => (
                     <option key={f.value} value={f.value}>
@@ -1265,7 +1267,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
         </div>
 
         {/* Pengesahan Dokumen (Tanda Tangan Bawah Dokumen) */}
-        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+        <div className="rounded-2xl border border-slate-200/80 bg-[#F6F7F9] p-4 sm:p-5 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
               Pengesahan &amp; Tanda Tangan Dokumen (Kisi-Kisi, Kartu Soal, Kumpulan Soal)
@@ -1276,7 +1278,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
           </div>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-            <div className="space-y-1.5 rounded-lg border border-slate-200 bg-white p-3">
+            <div className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs">
               <p className="text-[11px] font-semibold text-slate-700">
                 Mengetahui — Wakasek Kurikulum
               </p>
@@ -1290,7 +1292,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                     namaWakasekKurikulum: e.target.value,
                   })
                 }
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-700 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-[#F6F7F9]/50 px-3 py-2 text-xs text-slate-900 focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
               />
               <input
                 type="text"
@@ -1302,11 +1304,11 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                     nipWakasekKurikulum: e.target.value,
                   })
                 }
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 font-mono text-xs text-slate-800 focus:border-blue-700 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-[#F6F7F9]/50 px-3 py-2 font-mono text-xs text-slate-800 focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
               />
             </div>
 
-            <div className="space-y-1.5 rounded-lg border border-slate-200 bg-white p-3">
+            <div className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs">
               <p className="text-[11px] font-semibold text-slate-700">
                 Ketua Tim Penyusun
               </p>
@@ -1320,7 +1322,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                     namaKetuaTimPenyusun: e.target.value,
                   })
                 }
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-700 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-[#F6F7F9]/50 px-3 py-2 text-xs text-slate-900 focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
               />
               <input
                 type="text"
@@ -1332,11 +1334,11 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                     nipKetuaTimPenyusun: e.target.value,
                   })
                 }
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 font-mono text-xs text-slate-800 focus:border-blue-700 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-[#F6F7F9]/50 px-3 py-2 font-mono text-xs text-slate-800 focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
               />
             </div>
 
-            <div className="space-y-1.5 rounded-lg border border-slate-200 bg-white p-3">
+            <div className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs">
               <p className="text-[11px] font-semibold text-slate-700">
                 Menyetujui — Kepala Sekolah
               </p>
@@ -1350,7 +1352,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                     namaKepalaSekolah: e.target.value,
                   })
                 }
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-700 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-[#F6F7F9]/50 px-3 py-2 text-xs text-slate-900 focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
               />
               <input
                 type="text"
@@ -1362,7 +1364,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                     nipKepalaSekolah: e.target.value,
                   })
                 }
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 font-mono text-xs text-slate-800 focus:border-blue-700 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-[#F6F7F9]/50 px-3 py-2 font-mono text-xs text-slate-800 focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
               />
             </div>
           </div>
@@ -1370,22 +1372,23 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
       </section>
 
       {/* Acuan CP Terbaru di Bagian Atas Data Soal */}
-      <section className="rounded-2xl border-t-4 border-t-sky-600 border-x border-b border-slate-200/90 bg-gradient-to-b from-sky-50/20 via-white to-white p-6 shadow-sm space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200/80 pb-4">
+      <section className="rounded-3xl border border-slate-200/80 bg-white p-5 sm:p-7 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
           <div className="flex items-start gap-3.5">
-            <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-600 to-blue-700 text-white shadow-sm border border-sky-500/30">
+            <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#383F4A] text-white shadow-xs">
               <BookCheck className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold tracking-tight text-slate-900">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-extrabold tracking-tight text-slate-900">
                   Acuan Capaian Pembelajaran (CP) Terbaru SMA — Analisis &amp; Sinkron Otomatis
                 </h2>
-                <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">
+                <span className="text-xs text-slate-400">·</span>
+                <span className="font-mono text-xs font-bold text-[#524E92]">
                   CP 2025/2026
                 </span>
               </div>
-              <p className="mt-0.5 text-xs text-slate-600">
+              <p className="mt-0.5 text-xs text-slate-500">
                 Khusus jenjang <strong>SMA (Fase E &amp; Fase F)</strong>: otomatis menggunakan <strong>CP 046 Tahun 2025</strong> untuk Mapel Umum &amp; Mapel Pilihan SMA serta <strong>CP 020 Tahun 2026</strong> untuk Pendidikan Agama &amp; Budi Pekerti.
               </p>
             </div>
@@ -1402,7 +1405,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                 false
               )
             }
-            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700 px-4 py-2 text-xs font-bold text-white shadow-xs hover:shadow active:scale-[0.99] transition-all whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#524E92] hover:bg-[#433F7B] px-4 py-2 text-xs font-bold text-white shadow-xs active:scale-[0.99] transition-all whitespace-nowrap"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Analisis &amp; Sinkron CP Otomatis
@@ -1411,10 +1414,10 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <div
-            className={`rounded-lg border p-3.5 transition-colors ${
+            className={`rounded-2xl border p-4 transition-colors ${
               cpAnalysis.regulationCode === 'CP_046_2025'
-                ? 'border-blue-700 bg-blue-50/40'
-                : 'border-slate-200 bg-slate-50/50 opacity-75'
+                ? 'border-[#7BAE99] bg-[#7BAE99]/10'
+                : 'border-slate-200 bg-[#F6F7F9] opacity-75'
             }`}
           >
             <div className="flex items-baseline justify-between gap-2">
@@ -1422,9 +1425,9 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                 {CP_REGULATIONS.CP_046_2025.short} — Mapel Umum & Pilihan SMA
               </span>
               <span
-                className={`font-mono text-xs font-semibold ${
+                className={`font-mono text-xs font-bold ${
                   cpAnalysis.regulationCode === 'CP_046_2025'
-                    ? 'text-blue-700'
+                    ? 'text-[#3D6E59]'
                     : 'text-slate-400'
                 }`}
               >
@@ -1437,10 +1440,10 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
           </div>
 
           <div
-            className={`rounded-lg border p-3.5 transition-colors ${
+            className={`rounded-2xl border p-4 transition-colors ${
               cpAnalysis.regulationCode === 'CP_020_2026'
-                ? 'border-blue-700 bg-blue-50/40'
-                : 'border-slate-200 bg-slate-50/50 opacity-75'
+                ? 'border-[#7BAE99] bg-[#7BAE99]/10'
+                : 'border-slate-200 bg-[#F6F7F9] opacity-75'
             }`}
           >
             <div className="flex items-baseline justify-between gap-2">
@@ -1448,9 +1451,9 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                 {CP_REGULATIONS.CP_020_2026.short} — Agama & Budi Pekerti SMA
               </span>
               <span
-                className={`font-mono text-xs font-semibold ${
+                className={`font-mono text-xs font-bold ${
                   cpAnalysis.regulationCode === 'CP_020_2026'
-                    ? 'text-blue-700'
+                    ? 'text-[#3D6E59]'
                     : 'text-slate-400'
                 }`}
               >
@@ -1465,19 +1468,20 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
       </section>
 
       {/* Pengaturan Data Soal: A, B, C, D, E, F */}
-      <section className="rounded-2xl border-t-4 border-t-emerald-600 border-x border-b border-slate-200/90 bg-gradient-to-b from-emerald-50/20 via-white to-white p-6 shadow-sm space-y-6">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200/80 pb-4">
+      <section className="rounded-3xl border border-slate-200/80 bg-white p-5 sm:p-7 shadow-xs space-y-6">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
           <div className="flex items-start gap-3.5">
-            <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-sm border border-emerald-500/30">
+            <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#7BAE99] text-white shadow-xs">
               <ClipboardList className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold tracking-tight text-slate-900">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-extrabold tracking-tight text-slate-900">
                   1. Data Soal (Jenjang SMA Fase E &amp; F)
                 </h2>
-                <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                  DISTRIBUSI BAB
+                <span className="text-xs text-slate-400">·</span>
+                <span className="text-xs font-semibold text-[#3D6E59]">
+                  Distribusi Bab &amp; TP
                 </span>
               </div>
             </div>
@@ -1490,7 +1494,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
           <div>
             <label
               htmlFor="select-mapel"
-              className="block text-xs font-semibold text-slate-900"
+              className="block text-xs font-bold text-slate-800"
             >
               A. Pilihan Mata Pelajaran
             </label>
@@ -1512,7 +1516,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   );
                 }
               }}
-              className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:ring-2 focus:ring-blue-600/15 focus:outline-none transition-shadow"
+              className="mt-2 w-full rounded-xl border border-slate-200 bg-[#F6F7F9]/50 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
             >
               {(
                 [
@@ -1546,7 +1550,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               <option value="__CUSTOM__">+ Tulis Mata Pelajaran Lainnya</option>
             </select>
             <p className="mt-1.5 text-xs text-slate-500">
-              Kelompok: <span className="font-medium text-slate-700">{cpAnalysis.smaGroup}</span>
+              Kelompok: <span className="font-semibold text-slate-700">{cpAnalysis.smaGroup}</span>
             </p>
             {customSubjectMode && (
               <div className="mt-2 flex gap-1.5">
@@ -1568,7 +1572,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                       cpAcuanRingkasan: analysis.summary,
                     });
                   }}
-                  className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
+                  className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#524E92] focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none"
                 />
                 <button
                   type="button"
@@ -1581,7 +1585,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                       true
                     )
                   }
-                  className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 whitespace-nowrap"
+                  className="rounded-xl border border-slate-200 bg-[#F6F7F9] px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-200/70 whitespace-nowrap transition-colors"
                 >
                   Sinkron
                 </button>
@@ -1591,10 +1595,10 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
 
           {/* B. Pilihan Kelas dan Fase */}
           <div>
-            <span className="block text-xs font-semibold text-slate-900">
+            <span className="block text-xs font-bold text-slate-800">
               B. Pilihan Kelas dan Fase
             </span>
-            <div className="mt-2 grid grid-cols-2 gap-2">
+            <div className="mt-2 grid grid-cols-2 gap-2.5">
               <div>
                 <label htmlFor="select-kelas" className="sr-only">
                   Kelas
@@ -1603,7 +1607,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   id="select-kelas"
                   value={metadata.kelas}
                   onChange={(e) => handleKelasChange(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-900 focus:border-blue-700 focus:ring-2 focus:ring-blue-600/15 focus:outline-none transition-shadow"
+                  className="w-full rounded-xl border border-slate-200 bg-[#F6F7F9]/50 px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
                 >
                   {DAFTAR_KELAS.map((k) => (
                     <option key={k.label} value={k.label}>
@@ -1620,7 +1624,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   id="select-fase"
                   value={metadata.fase}
                   onChange={(e) => handleFaseChange(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-900 focus:border-blue-700 focus:ring-2 focus:ring-blue-600/15 focus:outline-none transition-shadow"
+                  className="w-full rounded-xl border border-slate-200 bg-[#F6F7F9]/50 px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
                 >
                   {DAFTAR_FASE.map((f) => (
                     <option key={f.value} value={f.value}>
@@ -1638,11 +1642,11 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
 
           {/* C. Menggunakan Kurikulum Deep Learning */}
           <div>
-            <span className="block text-xs font-semibold text-slate-900">
+            <span className="block text-xs font-bold text-slate-800">
               C. Kurikulum Aktif
             </span>
-            <div className="mt-2 flex items-center justify-between rounded-lg border border-slate-300 bg-slate-50 px-3 py-2">
-              <span className="text-sm font-semibold text-slate-900">
+            <div className="mt-2 flex items-center justify-between rounded-xl border border-slate-200 bg-[#F6F7F9] px-3.5 py-2.5">
+              <span className="text-sm font-bold text-slate-900">
                 {KURIKULUM_TETAP}
               </span>
               <Lock className="h-4 w-4 text-slate-500 shrink-0" />
@@ -1654,10 +1658,10 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
         </div>
 
         {/* D. Pilihan Jumlah Soal Sesuai Jumlah Bab / Lingkup Materi (Tanpa kolom Elemen CP) */}
-        <div className="border-t border-slate-200 pt-5 space-y-3">
+        <div className="border-t border-slate-100 pt-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900">
+              <h3 className="text-sm font-extrabold text-slate-900">
                 D. Pilihan Jumlah Soal Sesuai Jumlah Bab / Lingkup Materi
               </h3>
             </div>
@@ -1666,16 +1670,16 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowMathBar((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
                   showMathBar
-                    ? 'border-blue-700 bg-blue-50 text-blue-800'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                    ? 'border-[#524E92] bg-[#524E92] text-white shadow-xs'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-[#F6F7F9]'
                 }`}
               >
-                <Calculator className="h-3.5 w-3.5 text-blue-700" />
+                <Calculator className="h-3.5 w-3.5" />
                 {showMathBar ? 'Tutup Simbol & Rumus' : 'Sisip Simbol / Rumus'}
               </button>
-              <span className="text-xs font-medium text-slate-700 ml-1">
+              <span className="text-xs font-semibold text-slate-600 ml-1">
                 Jumlah Bab:
               </span>
               {[1, 2, 3, 4, 5].map((n) => (
@@ -1683,10 +1687,10 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   key={n}
                   type="button"
                   onClick={() => handleSetJumlahBab(n)}
-                  className={`rounded-lg border px-2.5 py-1 font-mono text-xs font-semibold tabular-nums transition-colors ${
+                  className={`rounded-xl border px-3 py-1.5 font-mono text-xs font-bold tabular-nums transition-all ${
                     babList.length === n
-                      ? 'border-blue-700 bg-blue-700 text-white'
-                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                      ? 'border-[#383F4A] bg-[#383F4A] text-white shadow-xs'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-[#F6F7F9]'
                   }`}
                 >
                   {n}
@@ -1695,7 +1699,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               <button
                 type="button"
                 onClick={() => handleSetJumlahBab(babList.length + 1)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-[#F6F7F9] transition-colors"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Tambah Bab CP
@@ -1703,7 +1707,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               <button
                 type="button"
                 onClick={() => handleAddManualBab('manual')}
-                className="inline-flex items-center gap-1 rounded-lg border border-emerald-600 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                className="inline-flex items-center gap-1 rounded-xl border border-[#7BAE99]/50 bg-[#7BAE99]/15 px-3 py-1.5 text-xs font-bold text-[#3D6E59] hover:bg-[#7BAE99]/25 transition-colors"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Tambah Bab Manual
@@ -1720,23 +1724,23 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
             />
           )}
 
-          <div className="overflow-x-auto rounded-lg border border-slate-200">
+          <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white">
             <table className="min-w-full border-collapse text-xs">
               <thead>
-                <tr className="bg-slate-50 text-slate-700">
-                  <th className="w-12 border-b border-slate-200 px-3 py-2.5 text-left font-semibold">
+                <tr className="bg-[#F6F7F9] text-slate-800">
+                  <th className="w-12 border-b border-slate-200 px-3.5 py-3 text-left font-bold">
                     No.
                   </th>
-                  <th className="border-b border-slate-200 px-3 py-2.5 text-left font-semibold">
+                  <th className="border-b border-slate-200 px-3.5 py-3 text-left font-bold">
                     Nama Bab &amp; Tujuan Pembelajaran (TP: Otomatis / Manual)
                   </th>
-                  <th className="border-b border-slate-200 px-3 py-2.5 text-left font-semibold">
+                  <th className="border-b border-slate-200 px-3.5 py-3 text-left font-bold">
                     Lingkup Materi
                   </th>
-                  <th className="w-36 border-b border-slate-200 px-3 py-2.5 text-center font-semibold">
+                  <th className="w-36 border-b border-slate-200 px-3.5 py-3 text-center font-bold">
                     Jumlah Soal
                   </th>
-                  <th className="w-16 border-b border-slate-200 px-3 py-2.5 text-right font-semibold">
+                  <th className="w-16 border-b border-slate-200 px-3.5 py-3 text-right font-bold">
                     Hapus
                   </th>
                 </tr>
@@ -1745,17 +1749,17 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                 {babList.length === 0 && (
                   <tr className="bg-white">
                     <td colSpan={5} className="px-4 py-8 text-center">
-                      <p className="text-xs font-semibold text-slate-700">
+                      <p className="text-xs font-bold text-slate-800">
                         Belum ada Bab / Lingkup Materi. Mulai dengan menambahkan Bab secara manual atau pilih jumlah Bab CP di atas.
                       </p>
                       <p className="mt-1 text-[11px] text-slate-500">
                         Isi Bab, Lingkup Materi, serta pilih TP (Isi Otomatis atau Isi Manual), lalu analisis untuk menghasilkan Kisi-Kisi, Indikator Soal, dan Kumpulan Soal.
                       </p>
-                      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                         <button
                           type="button"
                           onClick={() => handleAddManualBab('manual')}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#7BAE99] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#6FA08C] transition-colors"
                         >
                           <Plus className="h-3.5 w-3.5" />
                           Isi Bab &amp; Lingkup Materi Manual
@@ -1763,7 +1767,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleSetJumlahBab(3)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-600 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#524E92]/30 bg-[#524E92]/10 px-3.5 py-2 text-xs font-bold text-[#524E92] hover:bg-[#524E92]/20 transition-colors"
                         >
                           <Sparkles className="h-3.5 w-3.5" />
                           Buat 3 Bab Otomatis (CP)
@@ -1776,11 +1780,11 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   const isManualTp = bab.tpMode === 'manual';
                   const tpList = getBabTpList(bab);
                   return (
-                  <tr key={bab.id} className="bg-white align-top hover:bg-slate-50/50">
-                    <td className="px-3 py-3 font-mono font-semibold text-slate-500 tabular-nums">
+                  <tr key={bab.id} className="bg-white align-top hover:bg-[#F6F7F9]/50 transition-colors">
+                    <td className="px-3.5 py-3.5 font-mono font-bold text-slate-500 tabular-nums">
                       {idx + 1}
                     </td>
-                    <td className="px-3 py-2.5 min-w-[310px]">
+                    <td className="px-3.5 py-3 min-w-[300px]">
                       <input
                         type="text"
                         value={bab.namaBab}
@@ -1791,28 +1795,28 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                           handleUpdateBabItem(bab.id, { namaBab: e.target.value })
                         }
                         placeholder={`Ketik Nama Bab ${idx + 1} secara manual...`}
-                        className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-900 focus:border-blue-700 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#524E92] focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none"
                       />
 
                       {/* Pilihan Pembuatan TP: 1) Isi Otomatis, 2) Isi Manual */}
-                      <div className="mt-2 rounded-md border border-slate-200 bg-slate-50/70 p-2.5 space-y-2">
+                      <div className="mt-2.5 rounded-2xl border border-slate-200/80 bg-[#F6F7F9] p-3 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[11px] font-semibold text-slate-800">
+                            <span className="text-[11px] font-bold text-slate-800">
                               Pembuatan TP ({tpList.length}):
                             </span>
                             <div
                               role="group"
                               aria-label={`Pilih metode pembuatan TP Bab ${idx + 1}`}
-                              className="inline-flex rounded-md border border-slate-300 bg-white p-0.5 shadow-2xs"
+                              className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5"
                             >
                               <button
                                 type="button"
                                 onClick={() => handleSwitchTpMode(bab, 'otomatis')}
-                                className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all ${
                                   !isManualTp
-                                    ? 'bg-blue-700 text-white shadow-2xs'
-                                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                                    ? 'bg-[#524E92] text-white shadow-xs'
+                                    : 'text-slate-600 hover:text-slate-900 hover:bg-[#F6F7F9]'
                                 }`}
                               >
                                 <Sparkles className="h-3 w-3" />
@@ -1821,10 +1825,10 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleSwitchTpMode(bab, 'manual')}
-                                className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all ${
                                   isManualTp
-                                    ? 'bg-emerald-700 text-white shadow-2xs'
-                                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                                    ? 'bg-[#7BAE99] text-white shadow-xs'
+                                    : 'text-slate-600 hover:text-slate-900 hover:bg-[#F6F7F9]'
                                 }`}
                               >
                                 <PenLine className="h-3 w-3" />
@@ -1833,15 +1837,15 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-1.5">
                             {!isManualTp ? (
                               <button
                                 type="button"
                                 onClick={() => handleAutoFillBabTp(bab)}
                                 title="Susun ulang TP otomatis berurutan C1–C6"
-                                className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
                               >
-                                <RefreshCw className="h-3 w-3 text-blue-700" />
+                                <RefreshCw className="h-3 w-3 text-[#524E92]" />
                                 Susun Ulang
                               </button>
                             ) : (
@@ -1849,7 +1853,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                                 type="button"
                                 onClick={() => handleClearManualTps(bab)}
                                 title="Kosongkan seluruh TP untuk menulis dari nol"
-                                className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
                               >
                                 <Eraser className="h-3 w-3 text-slate-600" />
                                 Kosongkan
@@ -1858,7 +1862,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                             <button
                               type="button"
                               onClick={() => handleAddBabTp(bab)}
-                              className="inline-flex items-center gap-1 rounded border border-blue-700 bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-blue-800 hover:bg-blue-100"
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#524E92]/30 bg-[#524E92]/10 px-2 py-1 text-[11px] font-bold text-[#524E92] hover:bg-[#524E92]/20 transition-colors"
                             >
                               <Plus className="h-3 w-3" />
                               Tambah TP
@@ -1873,21 +1877,21 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                         </p>
 
                         {tpList.length === 0 ? (
-                          <p className="rounded border border-dashed border-slate-300 bg-white px-2.5 py-2 text-[11px] text-slate-500">
+                          <p className="rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2.5 text-[11px] text-slate-500">
                             Ketik Nama Bab atau Lingkup Materi untuk membuat Tujuan Pembelajaran (TP) secara otomatis sesuai urutan C1–C6, atau pilih Isi Manual.
                           </p>
                         ) : (
-                          <div className="space-y-1.5">
+                          <div className="space-y-2">
                             {tpList.map((tpText, tpIdx) => {
                               const cogTag = `C${(tpIdx % 6) + 1}`;
                               return (
                               <div
                                 key={`${bab.id}_tp_${tpIdx}`}
-                                className="flex items-start gap-1.5"
+                                className="flex items-start gap-2"
                               >
-                                <span className="mt-1 shrink-0 font-mono text-[10px] font-semibold text-slate-600 w-9 leading-tight">
+                                <span className="mt-1.5 shrink-0 font-mono text-[10px] font-bold text-slate-600 w-9 leading-tight">
                                   TP {tpIdx + 1}
-                                  <span className="block text-[9px] font-bold text-blue-700">
+                                  <span className="block text-[9px] font-extrabold text-[#524E92]">
                                     {cogTag}
                                   </span>
                                 </span>
@@ -1906,10 +1910,10 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                                       ? `Ketik manual Tujuan Pembelajaran ke-${tpIdx + 1} yang diajarkan...`
                                       : `Tuliskan Tujuan Pembelajaran ke-${tpIdx + 1} (${cogTag})...`
                                   }
-                                  className={`w-full rounded border px-2 py-1 text-[11px] leading-snug text-slate-800 focus:ring-1 focus:outline-none ${
+                                  className={`w-full rounded-xl border px-2.5 py-1.5 text-[11px] leading-snug text-slate-800 focus:ring-2 focus:outline-none ${
                                     isManualTp
-                                      ? 'border-emerald-300 bg-white focus:border-emerald-700 focus:ring-emerald-600/20'
-                                      : 'border-slate-300 bg-white focus:border-blue-700 focus:ring-blue-600/20'
+                                      ? 'border-[#7BAE99]/50 bg-white focus:border-[#7BAE99] focus:ring-[#7BAE99]/20'
+                                      : 'border-slate-200 bg-white focus:border-[#524E92] focus:ring-[#524E92]/15'
                                   }`}
                                 />
                                 <button
@@ -1917,9 +1921,9 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                                   disabled={!isManualTp && tpList.length <= 1}
                                   onClick={() => handleRemoveBabTp(bab, tpIdx)}
                                   title="Hapus TP ini"
-                                  className="mt-1 rounded p-1 text-red-600 hover:bg-red-50 disabled:opacity-30"
+                                  className="mt-1 rounded-lg p-1.5 text-[#E05D44] hover:bg-[#E05D44]/10 disabled:opacity-30 transition-colors"
                                 >
-                                  <Trash2 className="h-3 w-3" />
+                                  <Trash2 className="h-3.5 w-3.5" />
                                 </button>
                               </div>
                               );
@@ -1928,7 +1932,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                         )}
                       </div>
                     </td>
-                    <td className="px-3 py-2.5">
+                    <td className="px-3.5 py-3">
                       <textarea
                         rows={2}
                         value={bab.lingkupMateri}
@@ -1943,11 +1947,11 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                           })
                         }
                         placeholder="Tuliskan lingkup materi..."
-                        className="w-full min-w-[200px] rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-700 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
+                        className="w-full min-w-[200px] rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-[#524E92] focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none"
                       />
                     </td>
-                    <td className="px-3 py-2">
-                      <div className="flex items-center justify-center gap-1">
+                    <td className="px-3.5 py-3">
+                      <div className="flex items-center justify-center gap-1.5">
                         <button
                           type="button"
                           onClick={() =>
@@ -1956,7 +1960,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                             })
                           }
                           aria-label={`Kurangi jumlah soal ${bab.namaBab}`}
-                          className="h-7 w-7 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          className="h-8 w-8 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-[#F6F7F9] transition-colors"
                         >
                           −
                         </button>
@@ -1970,7 +1974,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                               jumlahSoal: Math.max(0, Number(e.target.value) || 0),
                             })
                           }
-                          className="h-7 w-14 rounded-md border border-slate-300 px-1.5 text-center font-mono text-xs font-semibold text-slate-900 tabular-nums focus:border-blue-700 focus:outline-none"
+                          className="h-8 w-14 rounded-xl border border-slate-200 px-1.5 text-center font-mono text-xs font-bold text-slate-900 tabular-nums focus:border-[#524E92] focus:outline-none"
                         />
                         <button
                           type="button"
@@ -1980,21 +1984,21 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                             })
                           }
                           aria-label={`Tambah jumlah soal ${bab.namaBab}`}
-                          className="h-7 w-7 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          className="h-8 w-8 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-[#F6F7F9] transition-colors"
                         >
                           +
                         </button>
                       </div>
                     </td>
-                    <td className="px-3 py-2.5 text-right">
+                    <td className="px-3.5 py-3 text-right">
                       <button
                         type="button"
                         disabled={babList.length <= 1}
                         onClick={() => handleRemoveBab(bab.id)}
                         title="Hapus Bab"
-                        className="rounded-md p-1.5 text-red-600 hover:bg-red-50 disabled:opacity-30"
+                        className="rounded-xl p-2 text-[#E05D44] hover:bg-[#E05D44]/10 disabled:opacity-30 transition-colors"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </td>
                   </tr>
@@ -2002,14 +2006,14 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                 })}
               </tbody>
               <tfoot>
-                <tr className="border-t border-slate-200 bg-slate-50">
+                <tr className="border-t border-slate-200 bg-[#F6F7F9]">
                   <td
                     colSpan={3}
-                    className="px-3 py-2.5 text-right font-semibold text-slate-800"
+                    className="px-3.5 py-3 text-right font-bold text-slate-800"
                   >
                     Total Jumlah Soal ({babList.length} Bab / Lingkup Materi):
                   </td>
-                  <td className="px-3 py-2.5 text-center font-mono text-sm font-bold text-blue-800 tabular-nums">
+                  <td className="px-3.5 py-3 text-center font-mono text-sm font-extrabold text-[#524E92] tabular-nums">
                     {totalSoalDariBab} Soal
                   </td>
                   <td />
@@ -2020,28 +2024,30 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
         </div>
 
         {/* E. Jenis Soal (PG, Esai, Jawaban Singkat, Menjodohkan) di-Centang */}
-        <div className="border-t border-slate-200 pt-5">
+        <div className="border-t border-slate-100 pt-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900">
+              <h3 className="text-sm font-extrabold text-slate-900">
                 E. Pilihan Jenis Soal (Centang Bentuk Soal yang Digunakan)
               </h3>
               <p className="mt-0.5 text-xs text-slate-500">
                 Centang jenis soal yang digunakan, lalu atur jumlah butirnya agar sesuai total {totalSoalDariBab} soal.
               </p>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={handleDistribusiOtomatis}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-[#F6F7F9] whitespace-nowrap transition-colors"
               >
-                <Sparkles className="h-3.5 w-3.5 text-blue-700" />
+                <Sparkles className="h-3.5 w-3.5 text-[#524E92]" />
                 Bagi Otomatis
               </button>
               <span
-                className={`font-mono text-xs font-semibold tabular-nums ${
-                  selisihKomposisi === 0 ? 'text-emerald-700' : 'text-amber-700'
+                className={`font-mono text-xs font-bold px-3 py-1 rounded-xl tabular-nums ${
+                  selisihKomposisi === 0
+                    ? 'bg-[#7BAE99]/15 text-[#3D6E59]'
+                    : 'bg-[#E05D44]/15 text-[#B4402A]'
                 }`}
               >
                 Terdistribusi: {totalKomposisi} / {totalSoalDariBab} Soal
@@ -2049,16 +2055,16 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
             </div>
           </div>
 
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {QUESTION_TYPES.map((type) => {
               const isChecked = !!selectedTypes[type];
               return (
                 <div
                   key={type}
-                  className={`rounded-lg border p-3.5 transition-colors ${
+                  className={`rounded-2xl border p-4 transition-all ${
                     isChecked
-                      ? 'border-blue-700 bg-blue-50/40'
-                      : 'border-slate-200 bg-slate-50/60 opacity-75'
+                      ? 'border-[#524E92]/40 bg-[#524E92]/[0.04]'
+                      : 'border-slate-200/80 bg-[#F6F7F9]/80 opacity-80'
                   }`}
                 >
                   <label className="flex items-center gap-2.5 cursor-pointer select-none">
@@ -2066,15 +2072,15 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                       type="checkbox"
                       checked={isChecked}
                       onChange={() => handleToggleQuestionType(type)}
-                      className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                      className="h-4 w-4 rounded border-slate-300 accent-[#524E92] text-[#524E92] focus:ring-[#524E92]"
                     />
-                    <span className="text-xs font-semibold text-slate-900">
+                    <span className="text-xs font-bold text-slate-900">
                       {LABEL_JENIS_SOAL[type]}
                     </span>
                   </label>
 
-                  <div className="mt-3 flex items-center justify-between gap-2">
-                    <span className="text-xs text-slate-600">Jumlah Butir:</span>
+                  <div className="mt-3.5 flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-600">Jumlah Butir:</span>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
@@ -2085,7 +2091,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                             (metadata.komposisi[type] || 0) - 1
                           )
                         }
-                        className="h-7 w-7 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                        className="h-7 w-7 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-[#F6F7F9] disabled:opacity-40 transition-colors"
                       >
                         −
                       </button>
@@ -2098,7 +2104,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                         onChange={(e) =>
                           handleSetKomposisi(type, Number(e.target.value) || 0)
                         }
-                        className="h-7 w-14 rounded-md border border-slate-300 bg-white px-1.5 text-center font-mono text-xs font-semibold text-slate-900 tabular-nums focus:border-blue-700 focus:outline-none disabled:bg-slate-100"
+                        className="h-7 w-14 rounded-xl border border-slate-200 bg-white px-1.5 text-center font-mono text-xs font-bold text-slate-900 tabular-nums focus:border-[#524E92] focus:outline-none disabled:bg-slate-100"
                       />
                       <button
                         type="button"
@@ -2109,7 +2115,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                             (metadata.komposisi[type] || 0) + 1
                           )
                         }
-                        className="h-7 w-7 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                        className="h-7 w-7 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-[#F6F7F9] disabled:opacity-40 transition-colors"
                       >
                         +
                       </button>
@@ -2122,39 +2128,41 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
         </div>
 
         {/* F. Jenis Tingkatan Soal (LOTS 30%, MOTS 40%, HOTS 30%) */}
-        <div className="border-t border-slate-200 pt-5">
+        <div className="border-t border-slate-100 pt-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900">
+              <h3 className="text-sm font-extrabold text-slate-900">
                 F. Jenis Tingkatan Soal (LOTS 30%, MOTS 40%, dan HOTS 30%)
               </h3>
               <p className="mt-0.5 text-xs text-slate-500">
                 Proporsi otomatis dari total {totalSoalDariBab} soal yang dibuat. Setiap butir soal diberi keterangan tingkatannya (misal Soal No. 1: LOTS).
               </p>
             </div>
-            <span className="font-mono text-xs font-semibold text-slate-700 tabular-nums">
+            <span className="font-mono text-xs font-bold text-slate-700 tabular-nums">
               30% + 40% + 30% = 100% ({totalSoalDariBab} Soal)
             </span>
           </div>
 
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-3">
             {(['LOTS', 'MOTS', 'HOTS'] as QuestionTier[]).map((tier) => (
               <div
                 key={tier}
-                className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5"
+                className="rounded-2xl border border-slate-200/80 bg-[#F6F7F9] p-4"
               >
                 <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-xs font-bold text-slate-900">{tier}</span>
-                  <span className="font-mono text-xs font-semibold text-blue-700 tabular-nums">
+                  <span className="text-xs font-extrabold text-slate-900">{tier}</span>
+                  <span className={`font-mono text-xs font-extrabold tabular-nums ${
+                    tier === 'LOTS' ? 'text-[#3D6E59]' : tier === 'HOTS' ? 'text-[#B4402A]' : 'text-[#524E92]'
+                  }`}>
                     {tingkatanPersentase[tier]}%
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-slate-500">
                   {LABEL_TINGKATAN_SOAL[tier]}
                 </p>
-                <div className="mt-2.5 flex items-baseline justify-between border-t border-slate-200 pt-2">
-                  <span className="text-xs text-slate-600">Jumlah Alokasi</span>
-                  <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                <div className="mt-3 flex items-baseline justify-between border-t border-slate-200/80 pt-2.5">
+                  <span className="text-xs font-medium text-slate-600">Jumlah Alokasi</span>
+                  <span className="font-mono text-sm font-extrabold text-slate-900 tabular-nums">
                     {targetTingkatanCounts[tier]} Soal
                   </span>
                 </div>
@@ -2162,15 +2170,68 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
             ))}
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-4">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="mt-5 flex flex-col gap-3.5 border-t border-slate-100 pt-4">
+            {/* Sakelar Gemini Code Execution (Python & Matplotlib) */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-[#F6F7F9] px-4 py-3">
+              <div className="flex items-start gap-3 min-w-0 flex-1">
+                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#383F4A] text-[#7BAE99]">
+                  <Terminal className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-extrabold text-slate-900">
+                      Code Execution (Python &amp; Matplotlib) untuk Grafik &amp; Hitungan
+                    </span>
+                    <span
+                      className={`rounded-lg px-2 py-0.5 font-mono text-[10px] font-bold ${
+                        metadata.enableCodeExecution !== false
+                          ? 'bg-[#7BAE99]/20 text-[#3D6E59]'
+                          : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {metadata.enableCodeExecution !== false ? 'AKTIF' : 'NONAKTIF'}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
+                    Menghitung titik data &amp; memverifikasi angka soal dengan Python lalu merender grafik matplotlib lengkap (judul, label sumbu, satuan, grid, tanpa membocorkan kunci jawaban), dengan fallback SVG presisi.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={metadata.enableCodeExecution !== false}
+                onClick={() =>
+                  onUpdateMetadata({
+                    ...metadata,
+                    enableCodeExecution: metadata.enableCodeExecution === false,
+                  })
+                }
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                  metadata.enableCodeExecution !== false
+                    ? 'bg-[#7BAE99]'
+                    : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
+                    metadata.enableCodeExecution !== false
+                      ? 'translate-x-6'
+                      : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2.5">
               <button
                 type="button"
                 disabled={isAnalyzingAi}
                 onClick={handleTerapkanPengaturan}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-[#F6F7F9] disabled:opacity-50 whitespace-nowrap transition-colors"
               >
-                <RefreshCw className="h-3.5 w-3.5 text-blue-700" />
+                <RefreshCw className="h-3.5 w-3.5 text-[#524E92]" />
                 Sinkronisasi Cepat (Lokal)
               </button>
 
@@ -2178,7 +2239,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                 type="button"
                 disabled={isAnalyzingAi}
                 onClick={handleAnalyzeAndBuildAll}
-                className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-indigo-600 via-blue-700 to-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:from-indigo-700 hover:to-emerald-700 active:scale-[0.99] disabled:opacity-70 transition-all whitespace-nowrap"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#7BAE99] hover:bg-[#6FA08C] px-5 py-2.5 text-xs font-bold text-white shadow-xs active:scale-[0.99] disabled:opacity-70 transition-all whitespace-nowrap"
               >
                 {isAnalyzingAi ? (
                   <>
@@ -2189,7 +2250,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   </>
                 ) : (
                   <>
-                    <BrainCircuit className="h-3.5 w-3.5" />
+                    <BrainCircuit className="h-4 w-4" />
                     Analisis Bab, Materi &amp; TP → Buat Kisi-Kisi, Indikator &amp; Soal
                   </>
                 )}
@@ -2200,13 +2261,13 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
           {analysisError && (
             <div
               role="alert"
-              className="mt-2.5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-medium text-rose-800"
+              className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E05D44]/30 bg-[#E05D44]/10 px-4 py-3 text-xs font-medium text-[#B4402A]"
             >
               <div className="flex items-start gap-2 min-w-0 flex-1">
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-[#E05D44]" />
                 <span>{analysisError}</span>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
                   disabled={isAnalyzingAi}
@@ -2214,7 +2275,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                     setAnalysisError(null);
                     handleTerapkanPengaturan();
                   }}
-                  className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-50"
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#7BAE99]/40 bg-white px-3 py-1.5 text-[11px] font-bold text-[#3D6E59] hover:bg-[#7BAE99]/10"
                 >
                   <RefreshCw className="h-3 w-3" />
                   Terapkan Penyusunan Lokal
@@ -2223,7 +2284,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   type="button"
                   disabled={isAnalyzingAi}
                   onClick={() => void handleAnalyzeAndBuildAll()}
-                  className="inline-flex items-center gap-1 rounded-md bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-800"
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#E05D44] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#c94c34]"
                 >
                   Coba Ulang AI
                 </button>
@@ -2232,25 +2293,25 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
           )}
 
           {syncNotice && (
-            <p className="mt-2.5 flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+            <p className="mt-3 flex items-center gap-2 rounded-2xl border border-[#7BAE99]/40 bg-[#7BAE99]/10 px-4 py-2.5 text-xs font-bold text-[#3D6E59]">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>{syncNotice}</span>
             </p>
           )}
 
           {metadata.lastAnalysisSummary && (
-            <div className="mt-4 rounded-xl border border-indigo-200 bg-gradient-to-b from-indigo-50/50 via-white to-white p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-2.5">
-                <div className="flex items-center gap-2">
-                  <BrainCircuit className="h-4 w-4 text-indigo-700" />
-                  <h4 className="text-xs font-bold text-slate-900">
+            <div className="mt-5 rounded-2xl border border-[#524E92]/20 bg-[#F6F7F9]/70 p-4 sm:p-5 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <BrainCircuit className="h-4 w-4 text-[#524E92]" />
+                  <h4 className="text-xs font-extrabold text-slate-900">
                     Hasil Analisis Bab, Lingkup Materi &amp; Tujuan Pembelajaran (TP)
                   </h4>
                   <span
-                    className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
+                    className={`rounded-lg px-2 py-0.5 font-mono text-[10px] font-bold ${
                       metadata.lastAnalysisSummary.mode === 'ai'
-                        ? 'bg-indigo-100 text-indigo-800'
-                        : 'bg-emerald-100 text-emerald-800'
+                        ? 'bg-[#524E92]/15 text-[#524E92]'
+                        : 'bg-[#7BAE99]/20 text-[#3D6E59]'
                     }`}
                   >
                     {metadata.lastAnalysisSummary.mode === 'ai'
@@ -2263,7 +2324,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onNavigateModule('kisi_kisi')}
-                      className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-800 hover:bg-blue-100"
+                      className="inline-flex items-center gap-1 rounded-xl border border-[#524E92]/30 bg-white px-3 py-1.5 text-[11px] font-bold text-[#524E92] hover:bg-[#524E92]/10 transition-colors"
                     >
                       <LayoutGrid className="h-3 w-3" />
                       Lihat Kisi-Kisi &amp; Indikator
@@ -2272,7 +2333,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onNavigateModule('kartu_soal')}
-                      className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100"
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100 transition-colors"
                     >
                       <FileText className="h-3 w-3" />
                       Lihat Kartu Soal
@@ -2280,7 +2341,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onNavigateModule('kumpulan_soal')}
-                      className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                      className="inline-flex items-center gap-1 rounded-xl border border-[#7BAE99]/40 bg-white px-3 py-1.5 text-[11px] font-bold text-[#3D6E59] hover:bg-[#7BAE99]/10 transition-colors"
                     >
                       <ClipboardList className="h-3 w-3" />
                       Lihat Kumpulan Soal
@@ -2294,43 +2355,43 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               </p>
 
               {metadata.lastAnalysisSummary.perBabNotes.length > 0 && (
-                <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white">
                   <table className="min-w-full border-collapse text-[11px]">
                     <thead>
-                      <tr className="bg-slate-50 text-slate-700">
-                        <th className="border-b border-slate-200 px-3 py-2 text-left font-semibold">
+                      <tr className="bg-[#F6F7F9] text-slate-800">
+                        <th className="border-b border-slate-200 px-3.5 py-2.5 text-left font-bold">
                           Bab
                         </th>
-                        <th className="border-b border-slate-200 px-3 py-2 text-left font-semibold">
+                        <th className="border-b border-slate-200 px-3.5 py-2.5 text-left font-bold">
                           Lingkup Materi
                         </th>
-                        <th className="border-b border-slate-200 px-3 py-2 text-left font-semibold">
+                        <th className="border-b border-slate-200 px-3.5 py-2.5 text-left font-bold">
                           Fokus Kompetensi &amp; TP yang Diajarkan
                         </th>
-                        <th className="border-b border-slate-200 px-3 py-2 text-center font-semibold">
+                        <th className="border-b border-slate-200 px-3.5 py-2.5 text-center font-bold">
                           Level Kognitif
                         </th>
-                        <th className="border-b border-slate-200 px-3 py-2 text-center font-semibold">
+                        <th className="border-b border-slate-200 px-3.5 py-2.5 text-center font-bold">
                           Soal
                         </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {metadata.lastAnalysisSummary.perBabNotes.map((note, nIdx) => (
-                        <tr key={`${note.babId}_${nIdx}`} className="hover:bg-slate-50/70">
-                          <td className="px-3 py-2 font-semibold text-slate-900">
+                        <tr key={`${note.babId}_${nIdx}`} className="hover:bg-[#F6F7F9]/60 transition-colors">
+                          <td className="px-3.5 py-2.5 font-bold text-slate-900">
                             {note.namaBab}
                           </td>
-                          <td className="px-3 py-2 text-slate-700">
+                          <td className="px-3.5 py-2.5 text-slate-700">
                             {note.lingkupMateri}
                           </td>
-                          <td className="px-3 py-2 text-slate-700">
+                          <td className="px-3.5 py-2.5 text-slate-700">
                             {note.fokusKompetensi}
                           </td>
-                          <td className="px-3 py-2 text-center font-mono font-semibold text-blue-700">
+                          <td className="px-3.5 py-2.5 text-center font-mono font-bold text-[#524E92]">
                             {note.cakupanKognitif}
                           </td>
-                          <td className="px-3 py-2 text-center font-mono font-bold text-slate-900">
+                          <td className="px-3.5 py-2.5 text-center font-mono font-bold text-slate-900">
                             {note.jumlahSoal}
                           </td>
                         </tr>
@@ -2346,30 +2407,31 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
 
       {/* Ringkasan Pembagian Bobot Otomatis & Sebaran Tingkatan Soal */}
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="rounded-2xl border-t-4 border-t-amber-500 border-x border-b border-slate-200/90 bg-gradient-to-b from-amber-50/20 via-white to-white p-6 shadow-sm lg:col-span-7">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-3">
+        <div className="rounded-3xl border border-slate-200/80 bg-white p-5 sm:p-7 shadow-xs lg:col-span-7">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-slate-900">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-extrabold text-slate-900">
                   Distribusi Otomatis Bobot Soal (Total Wajib 100)
                 </h3>
-                <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                  SKOR 100
+                <span className="text-xs text-slate-400">·</span>
+                <span className="font-mono text-xs font-bold text-[#7BAE99]">
+                  Skor 100
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-slate-500">
                 Pembagian bobot satuan (non-desimal) untuk {questions.length} butir soal aktif — semakin sulit soal, semakin tinggi bobotnya.
               </p>
             </div>
-            <span className="font-mono text-sm font-bold px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 tabular-nums shadow-2xs">
+            <span className="font-mono text-xs font-bold px-3 py-1 rounded-xl bg-[#7BAE99]/15 text-[#3D6E59] tabular-nums">
               Total Skor: {totalBobotAktif} / 100
             </span>
           </div>
 
-          <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
+          <div className="mt-4 overflow-x-auto rounded-2xl border border-slate-200/80 bg-white">
             <table className="min-w-full border-collapse text-xs">
               <thead>
-                <tr className="border-b border-slate-200 bg-gradient-to-r from-amber-50/80 to-slate-50 text-slate-800">
+                <tr className="border-b border-slate-200 bg-[#F6F7F9] text-slate-800">
                   <th className="px-3.5 py-2.5 text-left font-bold">Jenis Soal</th>
                   <th className="px-3.5 py-2.5 text-right font-bold">Jumlah Butir</th>
                   <th className="px-3.5 py-2.5 text-right font-bold">Bobot Satuan / Butir</th>
@@ -2389,9 +2451,9 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                       ? String(minBobot)
                       : `${minBobot}–${maxBobot}`;
                   return (
-                    <tr key={t} className="hover:bg-amber-50/20 transition-colors">
+                    <tr key={t} className="hover:bg-[#F6F7F9]/60 transition-colors">
                       <td className="px-3.5 py-2.5 font-semibold text-slate-900 flex items-center gap-2">
-                        <span className={`w-2 h-2 rounded-full ${t === 'PG' ? 'bg-blue-600' : t === 'JAWABAN_SINGKAT' ? 'bg-sky-500' : t === 'MENJODOHKAN' ? 'bg-amber-500' : 'bg-emerald-600'}`} />
+                        <span className={`w-2 h-2 rounded-full ${t === 'PG' ? 'bg-[#7BAE99]' : t === 'JAWABAN_SINGKAT' ? 'bg-[#E05D44]' : t === 'MENJODOHKAN' ? 'bg-[#EAB308]' : 'bg-[#524E92]'}`} />
                         <span>{LABEL_JENIS_SOAL[t]}</span>
                       </td>
                       <td className="px-3.5 py-2.5 text-right font-mono text-slate-700 tabular-nums">
@@ -2408,7 +2470,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                 })}
               </tbody>
               <tfoot>
-                <tr className="border-t-2 border-slate-200 bg-amber-50/30">
+                <tr className="border-t border-slate-200 bg-[#F6F7F9]">
                   <td className="px-3.5 py-2.5 font-bold text-slate-900">
                     Total Keseluruhan
                   </td>
@@ -2416,7 +2478,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                     {questions.length}
                   </td>
                   <td className="px-3.5 py-2.5 text-right text-slate-400">—</td>
-                  <td className="px-3.5 py-2.5 text-right font-mono text-sm font-bold text-emerald-700 tabular-nums">
+                  <td className="px-3.5 py-2.5 text-right font-mono text-sm font-bold text-[#3D6E59] tabular-nums">
                     {totalBobotAktif}
                   </td>
                 </tr>
@@ -2425,30 +2487,31 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
           </div>
         </div>
 
-        <div className="rounded-2xl border-t-4 border-t-violet-600 border-x border-b border-slate-200/90 bg-gradient-to-b from-violet-50/20 via-white to-white p-6 shadow-sm lg:col-span-5">
-          <div className="border-b border-slate-200/80 pb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-3xl border border-slate-200/80 bg-white p-5 sm:p-7 shadow-xs lg:col-span-5">
+          <div className="border-b border-slate-100 pb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-slate-900">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-extrabold text-slate-900">
                   Sebaran Keterangan Tingkatan Soal
                 </h3>
-                <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-100 text-violet-800">
-                  KOGNITIF
+                <span className="text-xs text-slate-400">·</span>
+                <span className="font-mono text-xs font-bold text-[#524E92]">
+                  Kognitif
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-slate-500">
                 Atur persentase LOTS, MOTS, dan HOTS sesuai kebutuhan asesmen Anda.
               </p>
             </div>
-            <div className="font-mono text-xs font-bold px-2.5 py-1 rounded-full bg-violet-50 text-violet-800 border border-violet-200">
+            <div className="font-mono text-xs font-bold px-2.5 py-1 rounded-xl bg-[#524E92]/10 text-[#524E92]">
               Total: {((tingkatanPersentase.LOTS || 0) + (tingkatanPersentase.MOTS || 0) + (tingkatanPersentase.HOTS || 0))}%
             </div>
           </div>
 
-          <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
+          <div className="mt-4 overflow-x-auto rounded-2xl border border-slate-200/80 bg-white">
             <table className="min-w-full border-collapse text-xs">
               <thead>
-                <tr className="border-b border-slate-200 bg-gradient-to-r from-violet-50/80 to-slate-50 text-slate-800">
+                <tr className="border-b border-slate-200 bg-[#F6F7F9] text-slate-800">
                   <th className="px-3.5 py-2.5 text-left font-bold">Tingkatan</th>
                   <th className="px-3.5 py-2.5 text-right font-bold">Persentase (%)</th>
                   <th className="px-3.5 py-2.5 text-left font-bold">Nomor Soal (Bobot)</th>
@@ -2466,15 +2529,15 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                     0
                   );
                   const tierColors: Record<QuestionTier, { badge: string; text: string }> = {
-                    LOTS: { badge: 'bg-emerald-100 text-emerald-800 border-emerald-200', text: 'text-emerald-700' },
-                    MOTS: { badge: 'bg-amber-100 text-amber-800 border-amber-200', text: 'text-amber-700' },
-                    HOTS: { badge: 'bg-rose-100 text-rose-800 border-rose-200', text: 'text-rose-700' },
+                    LOTS: { badge: 'bg-[#7BAE99]/15 text-[#3D6E59] border-[#7BAE99]/30', text: 'text-[#3D6E59]' },
+                    MOTS: { badge: 'bg-amber-50 text-amber-800 border-amber-200', text: 'text-amber-700' },
+                    HOTS: { badge: 'bg-[#E05D44]/15 text-[#B4402A] border-[#E05D44]/30', text: 'text-[#B4402A]' },
                   };
                   return (
-                    <tr key={tier} className="hover:bg-violet-50/20 transition-colors">
+                    <tr key={tier} className="hover:bg-[#F6F7F9]/60 transition-colors">
                       <td className="px-3.5 py-2.5 font-bold">
                         <div className="flex flex-col gap-1">
-                          <span className={`inline-block w-fit px-2 py-0.5 rounded-md font-mono text-[11px] font-bold border ${tierColors[tier].badge}`}>
+                          <span className={`inline-block w-fit px-2 py-0.5 rounded-lg font-mono text-[11px] font-bold border ${tierColors[tier].badge}`}>
                             {tier}
                           </span>
                           <span className="font-mono text-[10px] font-semibold text-slate-500">
@@ -2504,7 +2567,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                               );
                               onSyncAll(nextMeta, updatedQuestions);
                             }}
-                            className="w-16 rounded-md border border-slate-300 px-2 py-1 text-right font-mono text-xs font-bold text-slate-900 focus:border-violet-600 focus:outline-none"
+                            className="w-16 rounded-lg border border-slate-300 px-2 py-1 text-right font-mono text-xs font-bold text-slate-900 focus:border-[#524E92] focus:outline-none"
                           />
                           <span>%</span>
                         </div>
@@ -2516,7 +2579,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                         {matched.length > 0 ? (
                           <div className="flex flex-wrap gap-1">
                             {matched.map((m) => (
-                              <span key={m.id} className="px-1.5 py-0.5 bg-slate-100 rounded text-[11px] font-semibold text-slate-700">
+                              <span key={m.id} className="px-1.5 py-0.5 bg-[#F6F7F9] rounded text-[11px] font-semibold text-slate-700">
                                 #{m.nomor} ({m.bobot})
                               </span>
                             ))}
