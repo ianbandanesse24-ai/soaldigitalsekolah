@@ -67,6 +67,7 @@ interface KumpulanSoalViewProps {
   questions: QuestionItem[];
   onUpdateMetadata: (next: ExamMetadata) => void;
   onUpdateQuestions: (next: QuestionItem[]) => void;
+  onGoToDataSoal?: () => void;
 }
 
 const SECTION_META: {
@@ -107,6 +108,7 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
   questions,
   onUpdateMetadata,
   onUpdateQuestions,
+  onGoToDataSoal,
 }) => {
   const [filterType, setFilterType] = useState<'ALL' | QuestionType>('ALL');
   const [groupByType, setGroupByType] = useState(true);
@@ -604,10 +606,13 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
         ${buildDocumentSignatureHtml(metadata)}
       `;
 
-      const safeSubject = metadata.mataPelajaran.replace(/[^a-zA-Z0-9]+/g, '_');
+      const safeSubject = (metadata.mataPelajaran || 'Umum').replace(
+        /[^a-zA-Z0-9]+/g,
+        '_'
+      );
       downloadWordDocument(
         `Kumpulan_Soal_${safeSubject}.doc`,
-        `Naskah Soal ${metadata.mataPelajaran}`,
+        `Naskah Soal ${metadata.mataPelajaran || 'Umum'}`,
         htmlBody
       );
     } catch (err) {
@@ -913,15 +918,15 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-extrabold tracking-tight text-[#2B313B]">
-                4. Kumpulan Soal — Naskah Uji Siap Unduh &amp; Cetak
+                5. Naskah Soal — Siap Unduh &amp; Cetak A4
               </h2>
               <span className="text-xs text-slate-400">·</span>
               <span className="font-mono text-xs font-bold text-[#524E92]">
-                Naskah Ujian
+                Modul 05 · Naskah Soal
               </span>
             </div>
             <p className="mt-1 text-xs text-slate-500">
-              Unduh naskah kumpulan soal lengkap dalam format PDF, Word, atau Excel beserta kunci jawaban (simbol &amp; rumus berhitung terjaga utuh).
+              Unduh naskah soal lengkap dalam format PDF, Word, Excel, atau HTML A4 beserta kunci jawaban dan pembahasan (simbol &amp; rumus terjaga utuh).
             </p>
           </div>
 
@@ -944,34 +949,36 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
             </button>
             <button
               type="button"
-              disabled={isExportingPdf}
+              disabled={isExportingPdf || visibleQuestions.length === 0}
               onClick={handleExportPdf}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#E05D44]/35 bg-[#FCEEEB] px-3.5 py-2 text-xs font-bold text-[#A63823] hover:bg-[#FADFD9] disabled:opacity-60 whitespace-nowrap transition-all cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#E05D44]/35 bg-[#FCEEEB] px-3.5 py-2 text-xs font-bold text-[#A63823] hover:bg-[#FADFD9] disabled:opacity-50 whitespace-nowrap transition-all cursor-pointer"
             >
               <FileDown className="h-3.5 w-3.5" />
               {isExportingPdf ? 'Menyiapkan PDF...' : 'Download PDF'}
             </button>
             <button
               type="button"
-              disabled={isExportingWord}
+              disabled={isExportingWord || visibleQuestions.length === 0}
               onClick={handleExportWord}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#524E92]/30 bg-[#524E92]/10 px-3.5 py-2 text-xs font-bold text-[#524E92] hover:bg-[#524E92]/20 disabled:opacity-60 whitespace-nowrap transition-all cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#524E92]/30 bg-[#524E92]/10 px-3.5 py-2 text-xs font-bold text-[#524E92] hover:bg-[#524E92]/20 disabled:opacity-50 whitespace-nowrap transition-all cursor-pointer"
             >
               <FileText className="h-3.5 w-3.5" />
               {isExportingWord ? 'Menyiapkan Word...' : 'Download Word'}
             </button>
             <button
               type="button"
+              disabled={visibleQuestions.length === 0}
               onClick={() =>
                 downloadKumpulanSoalExcel(metadata, visibleQuestions, showAnswerKey)
               }
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#7BAE99]/40 bg-[#EAF3EF] px-3.5 py-2 text-xs font-bold text-[#2D5E4B] hover:bg-[#D5E8E0] whitespace-nowrap transition-all cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#7BAE99]/40 bg-[#EAF3EF] px-3.5 py-2 text-xs font-bold text-[#2D5E4B] hover:bg-[#D5E8E0] disabled:opacity-50 whitespace-nowrap transition-all cursor-pointer"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
               Download Excel
             </button>
             <button
               type="button"
+              disabled={visibleQuestions.length === 0}
               onClick={() =>
                 void downloadKumpulanSoalHtmlA4(metadata, visibleQuestions, {
                   groupByType,
@@ -981,15 +988,16 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
                 })
               }
               title="Unduh satu file HTML lengkap siap cetak A4 (MathJax, SVG inline, grafik matplotlib, kisi-kisi, kunci & pembahasan)"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#383F4A]/20 bg-[#383F4A] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#2C323B] whitespace-nowrap transition-all cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#383F4A]/20 bg-[#383F4A] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#2C323B] disabled:opacity-50 whitespace-nowrap transition-all cursor-pointer"
             >
               <FileCode2 className="h-3.5 w-3.5 text-[#A4D1BE]" />
               Download HTML (A4)
             </button>
             <button
               type="button"
+              disabled={visibleQuestions.length === 0}
               onClick={() => window.print()}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl bg-[#7BAE99] hover:bg-[#6A9E89] px-4 py-2 text-xs font-bold text-white shadow-xs whitespace-nowrap transition-all cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl bg-[#7BAE99] hover:bg-[#6A9E89] px-4 py-2 text-xs font-bold text-white shadow-xs disabled:opacity-50 whitespace-nowrap transition-all cursor-pointer"
             >
               <Printer className="h-3.5 w-3.5" />
               Cetak
@@ -1177,8 +1185,9 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
 
             <button
               type="button"
+              disabled={questions.length === 0}
               onClick={handleShuffleQuestions}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-[#F6F7F9] whitespace-nowrap transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-[#F6F7F9] disabled:opacity-50 whitespace-nowrap transition-colors cursor-pointer"
             >
               <Shuffle className="h-3.5 w-3.5" />
               Acak Soal
@@ -1186,9 +1195,10 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
 
             <button
               type="button"
+              disabled={questions.length === 0}
               onClick={handleRenumberSequential}
               title="Urutkan ulang nomor 1..N"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-[#F6F7F9] whitespace-nowrap transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-[#F6F7F9] disabled:opacity-50 whitespace-nowrap transition-colors cursor-pointer"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Rapikan Nomor
@@ -1271,29 +1281,32 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
       <article className="mx-auto max-w-[840px] rounded-[24px] border border-slate-200/80 bg-white p-6 sm:p-8 shadow-xs print:max-w-none print:rounded-none print:border-none print:p-0 print:shadow-none">
         <header className="border-b-2 border-slate-900 pb-4 text-center">
           <p className="text-xs font-bold tracking-wider text-slate-700 uppercase">
-            {metadata.namaSekolah}
+            {metadata.namaSekolah?.trim() || 'Satuan Pendidikan Belum Diisi'}
           </p>
           <h3 className="mt-1 text-lg font-extrabold tracking-tight text-slate-900 uppercase">
-            {metadata.judulUjian}
+            {metadata.judulUjian?.trim() || 'Naskah Asesmen'}
           </h3>
           <p className="mt-0.5 text-xs font-medium text-slate-700">
-            {metadata.kurikulum} · Tahun Ajaran {metadata.tahunAjaran}
+            {metadata.kurikulum}
+            {metadata.tahunAjaran?.trim()
+              ? ` · Tahun Ajaran ${metadata.tahunAjaran}`
+              : ''}
           </p>
         </header>
 
         <div className="mt-4 grid grid-cols-1 gap-x-8 gap-y-1.5 border-b border-slate-200 pb-4 text-xs sm:grid-cols-2 print:border-slate-300">
           <div className="flex gap-2">
             <span className="w-32 font-bold text-slate-700">Mata Pelajaran</span>
-            <span className="text-slate-900">: {metadata.mataPelajaran}</span>
+            <span className="text-slate-900">: {metadata.mataPelajaran?.trim() || '-'}</span>
           </div>
           <div className="flex gap-2">
             <span className="w-32 font-bold text-slate-700">Alokasi Waktu</span>
-            <span className="text-slate-900">: {metadata.alokasiWaktu}</span>
+            <span className="text-slate-900">: {metadata.alokasiWaktu?.trim() || '-'}</span>
           </div>
           <div className="flex gap-2">
             <span className="w-32 font-bold text-slate-700">Kelas / Fase</span>
             <span className="text-slate-900">
-              : {metadata.kelas} / {metadata.fase}
+              : {metadata.kelas?.trim() || '-'} / {metadata.fase?.trim() || '-'}
             </span>
           </div>
           <div className="flex gap-2">
@@ -1317,6 +1330,7 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
           </p>
           <textarea
             rows={4}
+            placeholder="Tuliskan petunjuk pengerjaan untuk peserta didik..."
             value={metadata.petunjukUmum}
             onChange={(e) =>
               onUpdateMetadata({ ...metadata, petunjukUmum: e.target.value })
@@ -1327,9 +1341,27 @@ export const KumpulanSoalView: React.FC<KumpulanSoalViewProps> = ({
 
         <div className="mt-6 space-y-6">
           {visibleQuestions.length === 0 ? (
-            <p className="py-10 text-center text-sm text-slate-500">
-              Belum ada butir soal untuk kategori yang dipilih.
-            </p>
+            <div className="py-10 text-center">
+              <p className="text-sm font-bold text-slate-800">
+                {questions.length === 0
+                  ? 'Belum ada naskah soal.'
+                  : 'Belum ada butir soal untuk kategori yang dipilih.'}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                {questions.length === 0
+                  ? 'Isi mata pelajaran, Bab, dan komposisi soal pada menu Profil Guru untuk menyusun naskah soal.'
+                  : 'Pilih filter "Semua" atau ubah komposisi jenis soal pada menu Profil Guru.'}
+              </p>
+              {questions.length === 0 && onGoToDataSoal && (
+                <button
+                  type="button"
+                  onClick={onGoToDataSoal}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-2xl bg-[#383F4A] hover:bg-[#2C323B] px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors cursor-pointer"
+                >
+                  Buka Profil Guru &amp; Tambah Bab
+                </button>
+              )}
+            </div>
           ) : groupByType ? (
             (() => {
               let runningNumber = 1;

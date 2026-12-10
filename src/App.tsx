@@ -12,6 +12,7 @@ import {
   FileSpreadsheet,
   FileText,
   Layers,
+  LogOut,
   Menu,
   MoreVertical,
   Plus,
@@ -20,6 +21,7 @@ import {
   Search,
   ShieldCheck,
   Upload,
+  UserCheck,
   X,
 } from 'lucide-react';
 import {
@@ -76,6 +78,7 @@ import { DataSoalView } from './components/DataSoalView';
 import { KisiKisiView } from './components/KisiKisiView';
 import { KartuSoalView } from './components/KartuSoalView';
 import { KumpulanSoalView } from './components/KumpulanSoalView';
+import { LoginModal } from './components/LoginModal';
 
 interface UserSession {
   username: string;
@@ -84,10 +87,11 @@ interface UserSession {
 }
 
 const MODULE_TITLES: Record<ActiveModule, string> = {
-  data_soal: 'Overview',
+  dashboard: 'Dashboard',
+  profil_guru: 'Profil Guru',
   kisi_kisi: 'Kisi-Kisi Soal',
   kartu_soal: 'Kartu Soal',
-  kumpulan_soal: 'Kumpulan Soal',
+  naskah_soal: 'Naskah Soal',
 };
 
 const FOLDER_ICON_COLORS = ['#7BAE99', '#524E92', '#E05D44', '#383F4A'];
@@ -147,7 +151,14 @@ function normalizeGradeAndPhase(
   kelas?: string,
   fase?: string,
   jenjang?: string
-): { kelas: string; fase: string; jenjang: EducationJenjang } {
+): { kelas: string; fase: string; jenjang: EducationJenjang | '' } {
+  if (!kelas?.trim() && !fase?.trim() && !jenjang?.trim()) {
+    return {
+      kelas: '',
+      fase: '',
+      jenjang: '',
+    };
+  }
   const byExactKelas = DAFTAR_KELAS.find((k) => k.label === kelas);
   if (byExactKelas) {
     return {
@@ -194,13 +205,18 @@ function loadStateForUser(username: string): ExamProjectState {
       parsed.metadata.fase,
       parsed.metadata.jenjang
     );
-    const cpAnalysis = analyzeCpForSubjectAndPhase(
-      parsed.metadata.mataPelajaran ||
-        INITIAL_PROJECT_STATE.metadata.mataPelajaran,
-      gradeInfo.fase,
-      gradeInfo.kelas,
-      gradeInfo.jenjang
+    const subjectName = parsed.metadata.mataPelajaran || '';
+    const hasSubjectOrGrade = Boolean(
+      subjectName.trim() || gradeInfo.kelas || gradeInfo.fase || gradeInfo.jenjang
     );
+    const cpAnalysis = hasSubjectOrGrade
+      ? analyzeCpForSubjectAndPhase(
+          subjectName,
+          gradeInfo.fase,
+          gradeInfo.kelas,
+          gradeInfo.jenjang || 'SMA'
+        )
+      : null;
     const kisiCols =
       Array.isArray(parsed.kisiKisiColumns) && parsed.kisiKisiColumns.length > 0
         ? parsed.kisiKisiColumns
@@ -214,11 +230,7 @@ function loadStateForUser(username: string): ExamProjectState {
       Array.isArray(parsed.metadata.babMateriList) &&
       parsed.metadata.babMateriList.length > 0
         ? parsed.metadata.babMateriList
-        : INITIAL_PROJECT_STATE.metadata.babMateriList;
-
-    const subjectName =
-      parsed.metadata.mataPelajaran ||
-      INITIAL_PROJECT_STATE.metadata.mataPelajaran;
+        : [];
 
     const hydratedBabList = rawBabList.map((bab) => {
       const existingList = Array.isArray(bab.tujuanPembelajaranList)
@@ -256,11 +268,15 @@ function loadStateForUser(username: string): ExamProjectState {
       ...INITIAL_PROJECT_STATE.metadata,
       ...parsed.metadata,
       ...gradeInfo,
-      kelasSemester: `${gradeInfo.kelas} / ${gradeInfo.fase}`,
+      kelasSemester:
+        gradeInfo.kelas && gradeInfo.fase
+          ? `${gradeInfo.kelas} / ${gradeInfo.fase}`
+          : '',
       kurikulum: KURIKULUM_TETAP,
       cpAcuanRegulasi:
-        parsed.metadata.cpAcuanRegulasi || cpAnalysis.regulationFull,
-      cpAcuanRingkasan: parsed.metadata.cpAcuanRingkasan || cpAnalysis.summary,
+        parsed.metadata.cpAcuanRegulasi || cpAnalysis?.regulationFull || '',
+      cpAcuanRingkasan:
+        parsed.metadata.cpAcuanRingkasan || cpAnalysis?.summary || '',
       tingkatanPersentase,
       babMateriList: hydratedBabList,
       selectedQuestionTypes: {
@@ -269,8 +285,15 @@ function loadStateForUser(username: string): ExamProjectState {
       },
     };
 
+    const resolvedJenjangForQuestions: EducationJenjang =
+      gradeInfo.jenjang || 'SMA';
+
     const normalizedQuestions = autoPopulateQuestionsForColumns(
-      normalizeQuestions(parsed.questions, tingkatanPersentase, gradeInfo.jenjang),
+      normalizeQuestions(
+        parsed.questions,
+        tingkatanPersentase,
+        resolvedJenjangForQuestions
+      ),
       nextMeta,
       [...kisiCols, ...kartuCols],
       {
@@ -317,10 +340,17 @@ function loadStateForUser(username: string): ExamProjectState {
 }
 
 export default function App() {
-  const [currentUser] = useState<UserSession>({
-    username: 'admin',
-    role: 'admin',
-    nama: 'Aspian La Ode Madimu, S.Pd .Gr',
+  const [currentUser, setCurrentUser] = useState<UserSession | null>(() => {
+    try {
+      const savedUser = sessionStorage.getItem('naskahuji_current_user');
+      if (savedUser) {
+        const u = JSON.parse(savedUser) as UserSession;
+        if (u?.username) return u;
+      }
+    } catch {
+      // ignore
+    }
+    return null;
   });
 
   const [project, setProject] = useState<ExamProjectState>(() => {
@@ -335,10 +365,40 @@ export default function App() {
     } catch {
       // ignore
     }
-    return loadStateForUser('admin');
+    return INITIAL_PROJECT_STATE;
   });
 
-  const [activeModule, setActiveModule] = useState<ActiveModule>('data_soal');
+  const handleLoginSuccess = (user: UserSession) => {
+    try {
+      sessionStorage.setItem('naskahuji_current_user', JSON.stringify(user));
+    } catch {
+      // ignore
+    }
+    setCurrentUser(user);
+    setProject(loadStateForUser(user.username));
+    setActiveModule('dashboard');
+    setSearchQuery('');
+    setNotifOpen(false);
+    setOpenCardMenu(null);
+    setImportError(null);
+    setQuickNotice(null);
+  };
+
+  const handleLogout = () => {
+    try {
+      sessionStorage.removeItem('naskahuji_current_user');
+    } catch {
+      // ignore
+    }
+    setCurrentUser(null);
+    setProject(INITIAL_PROJECT_STATE);
+    setProfileModalOpen(false);
+    setNotifOpen(false);
+    setOpenCardMenu(null);
+    setActiveModule('dashboard');
+  };
+
+  const [activeModule, setActiveModule] = useState<ActiveModule>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState(false);
   const [smartFillNotice, setSmartFillNotice] = useState<string | null>(null);
@@ -602,7 +662,10 @@ export default function App() {
           ...INITIAL_PROJECT_STATE.metadata,
           ...imported.metadata,
           ...gradeInfo,
-          kelasSemester: `${gradeInfo.kelas} / ${gradeInfo.fase}`,
+          kelasSemester:
+            gradeInfo.kelas && gradeInfo.fase
+              ? `${gradeInfo.kelas} / ${gradeInfo.fase}`
+              : '',
           kurikulum: KURIKULUM_TETAP,
           tingkatanPersentase: {
             ...DEFAULT_TINGKATAN_PERSENTASE,
@@ -620,7 +683,7 @@ export default function App() {
             Array.isArray(imported.metadata.babMateriList) &&
             imported.metadata.babMateriList.length > 0
               ? imported.metadata.babMateriList
-              : INITIAL_PROJECT_STATE.metadata.babMateriList,
+              : [],
         };
         const kisiCols =
           Array.isArray(imported.kisiKisiColumns) &&
@@ -635,7 +698,7 @@ export default function App() {
         const normalized = normalizeQuestions(
           imported.questions,
           safeMeta.tingkatanPersentase,
-          gradeInfo.jenjang
+          gradeInfo.jenjang || 'SMA'
         );
         const populated = autoPopulateQuestionsForColumns(
           normalized,
@@ -678,8 +741,14 @@ export default function App() {
     });
     setSaveFeedback(true);
     setTimeout(() => setSaveFeedback(false), 2000);
-    showQuickBanner('Paket soal dikembalikan ke data contoh awal.');
+    showQuickBanner('Ruang kerja & paket soal telah dikosongkan.');
   };
+
+  const hasJenjangSelected = Boolean(
+    project.metadata.jenjang?.trim() ||
+      project.metadata.kelas?.trim() ||
+      project.metadata.fase?.trim()
+  );
 
   const activeJenjang = detectJenjangFromContext(
     project.metadata.jenjang,
@@ -688,9 +757,26 @@ export default function App() {
   );
 
   const handleQuickJenjangSwitch = (nextJenjang: EducationJenjang) => {
-    if (nextJenjang === activeJenjang) return;
+    if (hasJenjangSelected && nextJenjang === activeJenjang) return;
     const jenjangDef = DAFTAR_JENJANG.find((j) => j.value === nextJenjang);
     if (!jenjangDef) return;
+
+    const currentSubject = (project.metadata.mataPelajaran || '').trim();
+    const existingBabs = project.metadata.babMateriList || [];
+
+    if (!currentSubject && existingBabs.length === 0) {
+      handleUpdateMetadata({
+        ...project.metadata,
+        jenjang: nextJenjang,
+        kelas: jenjangDef.defaultKelas,
+        fase: jenjangDef.defaultFase,
+        kelasSemester: `${jenjangDef.defaultKelas} / ${jenjangDef.defaultFase}`,
+      });
+      showQuickBanner(
+        `Jenjang diatur ke ${nextJenjang} (${jenjangDef.defaultKelas} · ${jenjangDef.defaultFase}). Pilih mata pelajaran atau tambah Bab untuk menyusun soal.`
+      );
+      return;
+    }
 
     const nextCatalog = getSubjectCatalogForJenjang(nextJenjang);
     const keptSubject = nextCatalog.find(
@@ -708,7 +794,7 @@ export default function App() {
     );
     const currSchool = (project.metadata.namaSekolah || '').trim();
     const nextSchool =
-      !currSchool || defaultSchools.has(currSchool.toLowerCase())
+      currSchool && defaultSchools.has(currSchool.toLowerCase())
         ? jenjangDef.defaultSekolah
         : project.metadata.namaSekolah;
 
@@ -720,7 +806,7 @@ export default function App() {
     );
     const nextBabList = buildBabListFromCpAnalysis(
       analysis,
-      project.metadata.babMateriList || [],
+      existingBabs,
       nextSubject,
       jenjangDef.defaultFase,
       jenjangDef.defaultKelas
@@ -839,35 +925,51 @@ export default function App() {
   };
 
   const handleAddNewBab = () => {
-    const cpAnalysis = analyzeCpForSubjectAndPhase(
-      project.metadata.mataPelajaran,
-      project.metadata.fase,
-      project.metadata.kelas
-    );
     const existing = project.metadata.babMateriList || [];
     const idx = existing.length;
-    const cpRef =
-      cpAnalysis.elements[idx % Math.max(1, cpAnalysis.elements.length)];
-    const namaBabVal =
-      cpRef?.namaBab || `Bab ${idx + 1}: Materi Pokok ${idx + 1}`;
-    const lingkupVal =
-      cpRef?.lingkupMateri || `Lingkup materi pembelajaran esensial ${idx + 1}`;
+    const hasSubject = Boolean(project.metadata.mataPelajaran?.trim());
 
-    const newBab = {
-      id: `bab_${Date.now()}_${idx + 1}`,
-      namaBab: namaBabVal,
-      lingkupMateri: lingkupVal,
-      tujuanPembelajaranList: buildDefaultTpsForBab(
-        namaBabVal,
-        lingkupVal,
+    let newBab;
+    if (hasSubject) {
+      const cpAnalysis = analyzeCpForSubjectAndPhase(
         project.metadata.mataPelajaran,
         project.metadata.fase,
-        cpRef?.capaianPembelajaran
-      ),
-      elemenCp: cpRef?.elemen,
-      capaianPembelajaran: cpRef?.capaianPembelajaran,
-      jumlahSoal: 3,
-    };
+        project.metadata.kelas,
+        activeJenjang
+      );
+      const cpRef =
+        cpAnalysis.elements[idx % Math.max(1, cpAnalysis.elements.length)];
+      const namaBabVal =
+        cpRef?.namaBab || `Bab ${idx + 1}: Materi Pokok ${idx + 1}`;
+      const lingkupVal =
+        cpRef?.lingkupMateri || `Lingkup materi pembelajaran esensial ${idx + 1}`;
+
+      newBab = {
+        id: `bab_${Date.now()}_${idx + 1}`,
+        namaBab: namaBabVal,
+        lingkupMateri: lingkupVal,
+        tujuanPembelajaranList: buildDefaultTpsForBab(
+          namaBabVal,
+          lingkupVal,
+          project.metadata.mataPelajaran,
+          project.metadata.fase,
+          cpRef?.capaianPembelajaran
+        ),
+        elemenCp: cpRef?.elemen,
+        capaianPembelajaran: cpRef?.capaianPembelajaran,
+        jumlahSoal: 3,
+      };
+    } else {
+      newBab = {
+        id: `bab_${Date.now()}_${idx + 1}`,
+        namaBab: '',
+        lingkupMateri: '',
+        tpMode: 'manual' as const,
+        tujuanPembelajaranList: [''],
+        jumlahSoal: 3,
+        isManualBab: true,
+      };
+    }
 
     const nextBabList = [...existing, newBab];
     const nextTotal = nextBabList.reduce(
@@ -902,12 +1004,17 @@ export default function App() {
         subjectChanged: false,
         kelas: project.metadata.kelas,
         fase: project.metadata.fase,
+        jenjang: project.metadata.jenjang,
       }
     );
 
     handleSyncMetadataAndQuestions(nextMeta, synced);
-    setActiveModule('data_soal');
-    showQuickBanner(`Bab baru ditambahkan: "${namaBabVal}"`);
+    scrollToBabRow(newBab.id);
+    showQuickBanner(
+      newBab.namaBab
+        ? `Bab baru ditambahkan: "${newBab.namaBab}"`
+        : 'Bab manual baru ditambahkan. Silakan isi Nama Bab, Lingkup Materi, dan Tujuan Pembelajaran.'
+    );
   };
 
   // Search filter across questions and Bab
@@ -935,7 +1042,7 @@ export default function App() {
   }, [searchQuery, project.questions]);
 
   const scrollToBabRow = (babId: string) => {
-    setActiveModule('data_soal');
+    setActiveModule('profil_guru');
     window.setTimeout(() => {
       const el = document.getElementById(`bab-row-${babId}`);
       if (el) {
@@ -1053,6 +1160,19 @@ export default function App() {
   ]);
 
   const babList = project.metadata.babMateriList || [];
+  const profileDisplayName =
+    project.metadata.penyusun?.trim() || currentUser?.nama || 'Pengguna Baru';
+  const profileInitials =
+    profileDisplayName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || '')
+      .join('') || 'PB';
+
+  if (!currentUser) {
+    return <LoginModal onLoginSuccess={handleLoginSuccess} />;
+  }
 
   return (
     <div className="min-h-screen bg-[#D6DADE] p-0 sm:p-4 lg:p-6 flex items-stretch justify-center print:bg-white print:p-0">
@@ -1076,9 +1196,11 @@ export default function App() {
           onSelectModule={setActiveModule}
           metadata={project.metadata}
           questions={project.questions}
+          currentUserName={currentUser.nama}
           onExportJson={() => downloadExamJson(project)}
           onImportJson={handleImportJson}
           onResetDefault={handleResetDefault}
+          onLogout={handleLogout}
           mobileOpen={mobileMenuOpen}
           onCloseMobile={() => setMobileMenuOpen(false)}
           onAddNewBab={handleAddNewBab}
@@ -1160,7 +1282,7 @@ export default function App() {
                             key={q.id}
                             type="button"
                             onClick={() => {
-                              setActiveModule('kumpulan_soal');
+                              setActiveModule('naskah_soal');
                               setSearchQuery('');
                             }}
                             className="w-full text-left p-2 rounded-xl hover:bg-[#F6F7F9] text-xs transition-colors cursor-pointer"
@@ -1259,6 +1381,17 @@ export default function App() {
                 <Download className="h-4 w-4" />
               </button>
 
+              {/* Logout / Switch Account Trigger */}
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Keluar atau ganti akun pengguna"
+                aria-label="Keluar atau ganti akun"
+                className="hidden sm:flex h-10 w-10 items-center justify-center rounded-xl bg-white border border-slate-200/80 text-slate-600 hover:bg-[#FCEEEB] hover:text-[#A63823] transition-colors cursor-pointer"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+
               {/* Sage Green Primary CTA ("Simpan Paket") */}
               <button
                 type="button"
@@ -1318,17 +1451,28 @@ export default function App() {
           {/* Main Content Body */}
           <div className="px-4 sm:px-8 pt-6 space-y-6 print:p-0">
             {/* Compact Quick Module Switcher when inside sub-modules */}
-            {activeModule !== 'data_soal' && (
+            {activeModule !== 'dashboard' && (
               <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 shadow-2xs">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setActiveModule('data_soal')}
+                    onClick={() => setActiveModule('dashboard')}
                     className="rounded-xl px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-[#F6F7F9] hover:text-[#2B313B] transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    ← Overview &amp; Data Soal
+                    ← Dashboard
                   </button>
                   <span className="text-slate-300">|</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveModule('profil_guru')}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      activeModule === 'profil_guru'
+                        ? 'bg-[#525B67] text-white'
+                        : 'text-slate-600 hover:bg-[#F6F7F9]'
+                    }`}
+                  >
+                    02 · Profil Guru
+                  </button>
                   <button
                     type="button"
                     onClick={() => setActiveModule('kisi_kisi')}
@@ -1338,7 +1482,7 @@ export default function App() {
                         : 'text-slate-600 hover:bg-[#F6F7F9]'
                     }`}
                   >
-                    01 · Kisi-Kisi
+                    03 · Kisi-Kisi
                   </button>
                   <button
                     type="button"
@@ -1349,18 +1493,18 @@ export default function App() {
                         : 'text-slate-600 hover:bg-[#F6F7F9]'
                     }`}
                   >
-                    02 · Kartu Soal
+                    04 · Kartu Soal
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveModule('kumpulan_soal')}
+                    onClick={() => setActiveModule('naskah_soal')}
                     className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                      activeModule === 'kumpulan_soal'
+                      activeModule === 'naskah_soal'
                         ? 'bg-[#383F4A] text-white'
                         : 'text-slate-600 hover:bg-[#F6F7F9]'
                     }`}
                   >
-                    03 · Kumpulan Soal
+                    05 · Naskah Soal
                   </button>
                 </div>
 
@@ -1371,7 +1515,7 @@ export default function App() {
                     className="inline-flex items-center gap-0.5 rounded-xl border border-slate-200 bg-[#F6F7F9] p-0.5"
                   >
                     {DAFTAR_JENJANG.map((j) => {
-                      const active = activeJenjang === j.value;
+                      const active = hasJenjangSelected && activeJenjang === j.value;
                       return (
                         <button
                           key={j.value}
@@ -1391,11 +1535,16 @@ export default function App() {
                   </div>
 
                   <select
-                    aria-label={`Pilih kelas ${activeJenjang}`}
+                    aria-label={`Pilih kelas ${hasJenjangSelected ? activeJenjang : 'pendidikan'}`}
                     value={project.metadata.kelas}
                     onChange={(e) => handleQuickKelasSwitch(e.target.value)}
                     className="rounded-xl border border-slate-200 bg-[#F6F7F9] px-3 py-1.5 text-xs font-bold text-[#2B313B] focus:border-[#524E92] focus:outline-none cursor-pointer"
                   >
+                    {!project.metadata.kelas && (
+                      <option value="" disabled>
+                        Pilih Kelas
+                      </option>
+                    )}
                     {DAFTAR_KELAS.filter((k) => k.jenjang === activeJenjang).map((k) => (
                       <option key={k.label} value={k.label}>
                         {k.label}
@@ -1406,8 +1555,8 @@ export default function App() {
               </div>
             )}
 
-            {/* Halo Lab "Overview" Hero + Folder Showcase + Analytical Cards (shown on Overview / Data Soal) */}
-            {activeModule === 'data_soal' && (
+            {/* Halo Lab "Overview" Hero + Folder Showcase + Analytical Cards (Menu 1: Dashboard) */}
+            {activeModule === 'dashboard' && (
               <section className="no-print space-y-6">
                 {/* Row 1: Editorial Headline + Vertical "+" & 3 Tall Colored Folder Cards */}
                 <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-center">
@@ -1419,11 +1568,24 @@ export default function App() {
                       asesmen Anda
                     </h2>
                     <p className="text-xs sm:text-[13px] leading-relaxed text-slate-500 max-w-sm">
-                      Susun Kisi-Kisi, Kartu Soal, dan Naskah Siap Cetak A4 untuk{' '}
-                      <span className="font-semibold text-[#2B313B]">
-                        {activeJenjang} · {project.metadata.mataPelajaran}
-                      </span>{' '}
-                      · {project.metadata.kurikulum}.
+                      {hasJenjangSelected || project.metadata.mataPelajaran ? (
+                        <>
+                          Susun Kisi-Kisi, Kartu Soal, dan Naskah Siap Cetak A4 untuk{' '}
+                          <span className="font-semibold text-[#2B313B]">
+                            {[
+                              hasJenjangSelected ? activeJenjang : '',
+                              project.metadata.mataPelajaran || 'Mapel belum dipilih',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </span>{' '}
+                          · {project.metadata.kurikulum}.
+                        </>
+                      ) : (
+                        <>
+                          Ruang kerja masih kosong. Pilih jenjang, mata pelajaran, atau tambahkan Bab baru untuk mulai menyusun perangkat soal.
+                        </>
+                      )}
                     </p>
 
                     <div className="pt-1 flex flex-wrap items-center gap-2">
@@ -1433,7 +1595,7 @@ export default function App() {
                         className="inline-flex items-center gap-0.5 rounded-xl border border-slate-200/90 bg-white p-0.5 shadow-2xs"
                       >
                         {DAFTAR_JENJANG.map((j) => {
-                          const active = activeJenjang === j.value;
+                          const active = hasJenjangSelected && activeJenjang === j.value;
                           return (
                             <button
                               key={j.value}
@@ -1453,11 +1615,16 @@ export default function App() {
                       </div>
 
                       <select
-                        aria-label={`Pilih kelas ${activeJenjang}`}
+                        aria-label={`Pilih kelas ${hasJenjangSelected ? activeJenjang : 'pendidikan'}`}
                         value={project.metadata.kelas}
                         onChange={(e) => handleQuickKelasSwitch(e.target.value)}
                         className="rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs font-bold text-[#2B313B] shadow-2xs focus:border-[#524E92] focus:outline-none cursor-pointer"
                       >
+                        {!project.metadata.kelas && (
+                          <option value="" disabled>
+                            Pilih Kelas
+                          </option>
+                        )}
                         {DAFTAR_KELAS.filter((k) => k.jenjang === activeJenjang).map((k) => (
                           <option key={k.label} value={k.label}>
                             {k.label} · {k.fase}
@@ -1467,15 +1634,10 @@ export default function App() {
 
                       <button
                         type="button"
-                        onClick={() =>
-                          workspaceRef.current?.scrollIntoView({
-                            behavior: 'smooth',
-                            block: 'start',
-                          })
-                        }
-                        className="rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs font-bold text-[#524E92] hover:bg-[#524E92]/5 transition-colors cursor-pointer whitespace-nowrap"
+                        onClick={() => setActiveModule('profil_guru')}
+                        className="rounded-xl border border-[#524E92]/30 bg-white px-3.5 py-2 text-xs font-bold text-[#524E92] hover:bg-[#524E92]/5 transition-colors cursor-pointer whitespace-nowrap"
                       >
-                        Atur Bab &amp; TP ↓
+                        Buka Profil Guru &amp; Soal →
                       </button>
                     </div>
                   </div>
@@ -1662,13 +1824,13 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* Folder 03: Dark Charcoal Geometric -> Kumpulan Soal */}
+                    {/* Folder 03: Dark Charcoal Geometric -> Naskah Soal */}
                     <div
                       role="button"
                       tabIndex={0}
-                      onClick={() => setActiveModule('kumpulan_soal')}
+                      onClick={() => setActiveModule('naskah_soal')}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') setActiveModule('kumpulan_soal');
+                        if (e.key === 'Enter') setActiveModule('naskah_soal');
                       }}
                       className="relative col-span-2 sm:col-span-1 min-h-[176px] overflow-hidden rounded-[22px] bg-[#383F4A] p-4 text-white shadow-[0_14px_28px_-12px_rgba(56,63,74,0.65)] hover:brightness-[1.06] transition-all flex flex-col justify-between cursor-pointer"
                     >
@@ -1697,24 +1859,24 @@ export default function App() {
                         >
                           <button
                             type="button"
-                            aria-label="Menu cepat Kumpulan Soal"
+                            aria-label="Menu cepat Naskah Soal"
                             onClick={() =>
                               setOpenCardMenu(
-                                openCardMenu === 'kumpulan_soal'
+                                openCardMenu === 'naskah_soal'
                                   ? null
-                                  : 'kumpulan_soal'
+                                  : 'naskah_soal'
                               )
                             }
                             className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#383F4A]/50 text-white hover:bg-[#383F4A]/80 cursor-pointer"
                           >
                             <MoreVertical className="h-3.5 w-3.5" />
                           </button>
-                          {openCardMenu === 'kumpulan_soal' && (
+                          {openCardMenu === 'naskah_soal' && (
                             <div className="absolute right-0 top-8 z-40 w-44 rounded-2xl border border-slate-200 bg-white p-1.5 text-xs font-semibold text-[#2B313B] shadow-xl">
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setActiveModule('kumpulan_soal');
+                                  setActiveModule('naskah_soal');
                                   setOpenCardMenu(null);
                                 }}
                                 className="flex w-full items-center gap-2 rounded-xl px-3 py-2 hover:bg-[#F6F7F9] text-left cursor-pointer"
@@ -1745,7 +1907,7 @@ export default function App() {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setActiveModule('kumpulan_soal');
+                                  setActiveModule('naskah_soal');
                                   setOpenCardMenu(null);
                                   setTimeout(() => window.print(), 120);
                                 }}
@@ -1761,7 +1923,7 @@ export default function App() {
 
                       <div className="relative z-10 mt-12">
                         <p className="text-sm font-bold leading-tight">
-                          Kumpulan
+                          Naskah
                           <br />
                           Soal
                         </p>
@@ -1771,6 +1933,42 @@ export default function App() {
                       </div>
                     </div>
                   </div>
+                </div>
+
+                {/* Compact Profil Guru Summary Strip linking directly to Menu 2 */}
+                <div className="rounded-[22px] border border-slate-200/70 bg-white px-5 py-4 shadow-2xs flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#524E92]/10 text-[#524E92]">
+                      <UserCheck className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-[#2B313B] truncate">
+                        {project.metadata.penyusun?.trim() || currentUser.nama}{' '}
+                        <span className="font-normal text-slate-400">·</span>{' '}
+                        <span className="font-semibold text-slate-600">
+                          {project.metadata.namaSekolah?.trim() || 'Satuan pendidikan belum diisi'}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-500 truncate">
+                        {[
+                          hasJenjangSelected ? activeJenjang : '',
+                          project.metadata.kelas || '',
+                          project.metadata.fase || '',
+                          project.metadata.mataPelajaran || 'Mata pelajaran belum dipilih',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveModule('profil_guru')}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#525B67] hover:bg-[#383F4A] px-3.5 py-2 text-xs font-bold text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <span>Lengkapi Profil Guru &amp; Data Soal</span>
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
                 </div>
 
                 {/* Row 2: Lower 2-Column Analytical Cards ("Distribusi Soal" + "Daftar Bab & Perangkat") */}
@@ -1887,47 +2085,58 @@ export default function App() {
 
                     {babListFilter === 'bab' ? (
                       <div className="mt-2 divide-y divide-slate-100">
-                        {babList.slice(0, 4).map((bab, idx) => {
-                          const iconBg =
-                            FOLDER_ICON_COLORS[idx % FOLDER_ICON_COLORS.length];
-                          const tpCount = (bab.tujuanPembelajaranList || [])
-                            .length;
-                          return (
-                            <button
-                              key={bab.id}
-                              type="button"
-                              onClick={() => scrollToBabRow(bab.id)}
-                              className="flex w-full items-center justify-between gap-3 py-3 text-left hover:bg-[#F6F7F9]/80 px-2 -mx-2 rounded-xl transition-colors cursor-pointer"
-                            >
-                              <div className="flex items-center gap-3 min-w-0">
-                                <span
-                                  style={{ backgroundColor: iconBg }}
-                                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold text-white shadow-2xs"
-                                >
-                                  B{idx + 1}
-                                </span>
-                                <div className="min-w-0">
-                                  <p className="text-xs font-bold text-[#2B313B] truncate">
-                                    {bab.namaBab || `Bab ${idx + 1}`}
-                                  </p>
-                                  <p className="text-[11px] text-slate-400 truncate">
-                                    {bab.lingkupMateri || 'Lingkup materi aktif'}
-                                  </p>
+                        {babList.length === 0 ? (
+                          <div className="rounded-2xl border border-dashed border-slate-200 bg-[#F6F7F9]/70 px-4 py-7 text-center">
+                            <p className="text-xs font-bold text-[#2B313B]">
+                              Belum ada Bab / Lingkup Materi
+                            </p>
+                            <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                              Klik tombol di bawah untuk menambah Bab baru atau isi profil mata pelajaran pada menu Profil Guru.
+                            </p>
+                          </div>
+                        ) : (
+                          babList.slice(0, 4).map((bab, idx) => {
+                            const iconBg =
+                              FOLDER_ICON_COLORS[idx % FOLDER_ICON_COLORS.length];
+                            const tpCount = (bab.tujuanPembelajaranList || [])
+                              .length;
+                            return (
+                              <button
+                                key={bab.id}
+                                type="button"
+                                onClick={() => scrollToBabRow(bab.id)}
+                                className="flex w-full items-center justify-between gap-3 py-3 text-left hover:bg-[#F6F7F9]/80 px-2 -mx-2 rounded-xl transition-colors cursor-pointer"
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <span
+                                    style={{ backgroundColor: iconBg }}
+                                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold text-white shadow-2xs"
+                                  >
+                                    B{idx + 1}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-bold text-[#2B313B] truncate">
+                                      {bab.namaBab || `Bab ${idx + 1}`}
+                                    </p>
+                                    <p className="text-[11px] text-slate-400 truncate">
+                                      {bab.lingkupMateri || 'Lingkup materi aktif'}
+                                    </p>
+                                  </div>
                                 </div>
-                              </div>
 
-                              <div className="flex items-center gap-4 shrink-0">
-                                <span className="hidden sm:inline font-mono text-[11px] font-semibold text-slate-500 tabular-nums">
-                                  {tpCount} TP
-                                </span>
-                                <span className="font-mono text-xs font-bold text-[#2B313B] tabular-nums">
-                                  {bab.jumlahSoal} Soal
-                                </span>
-                                <ChevronRight className="h-4 w-4 text-slate-400" />
-                              </div>
-                            </button>
-                          );
-                        })}
+                                <div className="flex items-center gap-4 shrink-0">
+                                  <span className="hidden sm:inline font-mono text-[11px] font-semibold text-slate-500 tabular-nums">
+                                    {tpCount} TP
+                                  </span>
+                                  <span className="font-mono text-xs font-bold text-[#2B313B] tabular-nums">
+                                    {bab.jumlahSoal} Soal
+                                  </span>
+                                  <ChevronRight className="h-4 w-4 text-slate-400" />
+                                </div>
+                              </button>
+                            );
+                          })
+                        )}
 
                         <div className="pt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                           <button
@@ -1939,7 +2148,7 @@ export default function App() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => setActiveModule('kumpulan_soal')}
+                            onClick={() => setActiveModule('naskah_soal')}
                             className="font-bold text-[#2D5E4B] hover:underline cursor-pointer"
                           >
                             Lihat Naskah Lengkap A4 →
@@ -1974,7 +2183,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => {
-                            setActiveModule('kumpulan_soal');
+                            setActiveModule('naskah_soal');
                             setTimeout(() => window.print(), 140);
                           }}
                           className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-[#F6F7F9] px-3.5 py-3 text-xs font-bold text-[#2B313B] hover:bg-[#EAF3EF] transition-colors cursor-pointer"
@@ -2018,7 +2227,7 @@ export default function App() {
 
             {/* Active Module Workspace */}
             <main ref={workspaceRef} className="space-y-6 print:p-0">
-              {activeModule === 'data_soal' && (
+              {activeModule === 'profil_guru' && (
                 <DataSoalView
                   metadata={project.metadata}
                   questions={project.questions}
@@ -2041,6 +2250,7 @@ export default function App() {
                   onUpdateColumns={handleUpdateKisiColumns}
                   onSmartFill={handleSmartFillAll}
                   smartFillNotice={smartFillNotice}
+                  onGoToDataSoal={() => setActiveModule('profil_guru')}
                 />
               )}
 
@@ -2056,15 +2266,17 @@ export default function App() {
                   onUpdateFields={handleUpdateKartuFields}
                   onSmartFill={handleSmartFillAll}
                   smartFillNotice={smartFillNotice}
+                  onGoToDataSoal={() => setActiveModule('profil_guru')}
                 />
               )}
 
-              {activeModule === 'kumpulan_soal' && (
+              {activeModule === 'naskah_soal' && (
                 <KumpulanSoalView
                   metadata={project.metadata}
                   questions={project.questions}
                   onUpdateMetadata={handleUpdateMetadata}
                   onUpdateQuestions={handleUpdateQuestions}
+                  onGoToDataSoal={() => setActiveModule('profil_guru')}
                 />
               )}
             </main>
@@ -2093,13 +2305,13 @@ export default function App() {
 
             <div className="mt-4 flex flex-col items-center text-center">
               <div className="flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-tr from-[#7BAE99] to-[#524E92] text-white font-extrabold text-xl shadow-md">
-                AL
+                {profileInitials}
               </div>
               <h4 className="mt-3 text-sm font-extrabold text-[#2B313B]">
-                {project.metadata.penyusun}
+                {profileDisplayName}
               </h4>
               <p className="text-xs text-slate-500">
-                {project.metadata.namaSekolah}
+                {project.metadata.namaSekolah?.trim() || 'Satuan pendidikan belum diisi'}
               </p>
             </div>
 
@@ -2107,13 +2319,15 @@ export default function App() {
               <div className="flex justify-between gap-2">
                 <span className="text-slate-500">Mata Pelajaran</span>
                 <span className="font-bold text-[#2B313B] text-right">
-                  {project.metadata.mataPelajaran}
+                  {project.metadata.mataPelajaran?.trim() || 'Belum dipilih'}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-slate-500">Jenjang / Kelas / Fase</span>
                 <span className="font-bold text-[#2B313B] text-right">
-                  {activeJenjang} · {project.metadata.kelas} · {project.metadata.fase}
+                  {hasJenjangSelected
+                    ? `${activeJenjang} · ${project.metadata.kelas || '-'} · ${project.metadata.fase || '-'}`
+                    : 'Belum dipilih'}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
@@ -2130,12 +2344,19 @@ export default function App() {
               </div>
             </div>
 
-            <div className="mt-5 flex gap-2">
+            <div className="mt-5 flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => {
+                onClick={handleLogout}
+                className="min-h-[44px] rounded-2xl border border-[#E05D44]/35 bg-[#FCEEEB] px-3.5 py-2 text-xs font-bold text-[#A63823] hover:bg-[#FADFD9] transition-colors cursor-pointer"
+              >
+                Keluar
+              </button>
+              <button
+                type="button"
+                  onClick={() => {
                   setProfileModalOpen(false);
-                  setActiveModule('data_soal');
+                  setActiveModule('profil_guru');
                   window.setTimeout(() => {
                     workspaceRef.current?.scrollIntoView({
                       behavior: 'smooth',

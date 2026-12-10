@@ -115,8 +115,14 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
     [activeJenjang]
   );
 
+  const hasSelectedJenjang = Boolean(
+    metadata.jenjang?.trim() || metadata.kelas?.trim() || metadata.fase?.trim()
+  );
+  const hasSelectedSubject = Boolean(metadata.mataPelajaran?.trim());
+
   const [customSubjectMode, setCustomSubjectMode] = useState(
     () =>
+      Boolean(metadata.mataPelajaran?.trim()) &&
       !getSubjectCatalogForJenjang(
         detectJenjangFromContext(metadata.jenjang, metadata.kelas, metadata.fase)
       ).some((s) => s.name === metadata.mataPelajaran)
@@ -136,7 +142,10 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
   } = useMathFieldEditor();
 
   useEffect(() => {
-    if (activeSubjectCatalog.some((s) => s.name === metadata.mataPelajaran)) {
+    if (
+      !metadata.mataPelajaran?.trim() ||
+      activeSubjectCatalog.some((s) => s.name === metadata.mataPelajaran)
+    ) {
       setCustomSubjectMode(false);
     }
   }, [activeSubjectCatalog, metadata.mataPelajaran]);
@@ -205,23 +214,35 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
     subjectChanged: boolean,
     namaSekolahOverride?: string
   ) => {
+    if (!nextMataPelajaran.trim()) {
+      setAnalysisError(
+        'Pilih atau tulis Mata Pelajaran terlebih dahulu sebelum menjalankan Analisis & Sinkron CP Otomatis.'
+      );
+      return;
+    }
+    setAnalysisError(null);
     const resolvedJenjang = detectJenjangFromContext(
       nextJenjang,
       nextKelas,
       nextFase
     );
+    const jenjangDef = DAFTAR_JENJANG.find((j) => j.value === resolvedJenjang);
+    const resolvedKelas =
+      nextKelas.trim() || jenjangDef?.defaultKelas || 'Kelas X (10)';
+    const resolvedFase = nextFase.trim() || jenjangDef?.defaultFase || 'Fase E';
+
     const analysis = analyzeCpForSubjectAndPhase(
       nextMataPelajaran,
-      nextFase,
-      nextKelas,
+      resolvedFase,
+      resolvedKelas,
       resolvedJenjang
     );
     const nextBabList = buildBabListFromCpAnalysis(
       analysis,
       babList,
       nextMataPelajaran,
-      nextFase,
-      nextKelas
+      resolvedFase,
+      resolvedKelas
     );
     const nextTotal = nextBabList.reduce(
       (sum, b) => sum + Math.max(0, Number(b.jumlahSoal) || 0),
@@ -238,10 +259,10 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
         ? { namaSekolah: namaSekolahOverride }
         : {}),
       mataPelajaran: nextMataPelajaran,
-      kelas: nextKelas,
-      fase: nextFase,
+      kelas: resolvedKelas,
+      fase: resolvedFase,
       jenjang: resolvedJenjang,
-      kelasSemester: `${nextKelas} / ${nextFase}`,
+      kelasSemester: `${resolvedKelas} / ${resolvedFase}`,
       cpAcuanRegulasi: analysis.regulationFull,
       cpAcuanRingkasan: analysis.summary,
       babMateriList: nextBabList,
@@ -259,27 +280,48 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
       {
         refreshCpMetadata: true,
         subjectChanged,
-        kelas: nextKelas,
-        fase: nextFase,
+        kelas: resolvedKelas,
+        fase: resolvedFase,
         jenjang: resolvedJenjang,
       }
     );
 
     onSyncAll(nextMetadata, syncedQuestions);
     showTimedNotice(
-      `Sinkronisasi otomatis ${analysis.regulationShort}: ${nextBabList.length} Bab/Lingkup Materi & ${syncedQuestions.length} butir soal disesuaikan untuk ${nextMataPelajaran} (${resolvedJenjang} · ${nextKelas} · ${nextFase}).`
+      `Sinkronisasi otomatis ${analysis.regulationShort}: ${nextBabList.length} Bab/Lingkup Materi & ${syncedQuestions.length} butir soal disesuaikan untuk ${nextMataPelajaran} (${resolvedJenjang} · ${resolvedKelas} · ${resolvedFase}).`
     );
   };
 
   const handleJenjangChange = (nextJenjang: EducationJenjang) => {
-    if (nextJenjang === activeJenjang) return;
+    if (hasSelectedJenjang && nextJenjang === activeJenjang) return;
     const jenjangDef = DAFTAR_JENJANG.find((j) => j.value === nextJenjang);
     if (!jenjangDef) return;
+    setAnalysisError(null);
+
+    if (!hasSelectedSubject && babList.length === 0) {
+      setCustomSubjectMode(false);
+      onUpdateMetadata({
+        ...metadata,
+        jenjang: nextJenjang,
+        kelas: jenjangDef.defaultKelas,
+        fase: jenjangDef.defaultFase,
+        kelasSemester: `${jenjangDef.defaultKelas} / ${jenjangDef.defaultFase}`,
+      });
+      showTimedNotice(
+        `Jenjang diatur ke ${nextJenjang} (${jenjangDef.defaultKelas} · ${jenjangDef.defaultFase}). Pilih mata pelajaran atau tambah Bab untuk mulai menyusun soal.`
+      );
+      return;
+    }
+
     const nextCatalog = getSubjectCatalogForJenjang(nextJenjang);
     const keptSubject = nextCatalog.find(
       (s) => s.name.toLowerCase() === metadata.mataPelajaran.trim().toLowerCase()
     );
-    const nextSubject = keptSubject ? keptSubject.name : 'Matematika';
+    const nextSubject = keptSubject
+      ? keptSubject.name
+      : hasSelectedSubject
+      ? 'Matematika'
+      : '';
     const subjectChanged =
       nextSubject.toLowerCase() !== metadata.mataPelajaran.trim().toLowerCase();
 
@@ -288,11 +330,22 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
     );
     const currentSchool = (metadata.namaSekolah || '').trim();
     const nextSchool =
-      !currentSchool || defaultSchoolNames.has(currentSchool.toLowerCase())
+      currentSchool && defaultSchoolNames.has(currentSchool.toLowerCase())
         ? jenjangDef.defaultSekolah
         : metadata.namaSekolah;
 
     setCustomSubjectMode(false);
+    if (!nextSubject) {
+      onUpdateMetadata({
+        ...metadata,
+        namaSekolah: nextSchool,
+        jenjang: nextJenjang,
+        kelas: jenjangDef.defaultKelas,
+        fase: jenjangDef.defaultFase,
+        kelasSemester: `${jenjangDef.defaultKelas} / ${jenjangDef.defaultFase}`,
+      });
+      return;
+    }
     runAutoCpSync(
       nextSubject,
       jenjangDef.defaultKelas,
@@ -307,6 +360,26 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
     const found = DAFTAR_KELAS.find((k) => k.label === kelasLabel);
     const nextFase = found ? found.fase : metadata.fase;
     const nextJenjang = found ? found.jenjang : activeJenjang;
+    if (!hasSelectedSubject && babList.length === 0) {
+      onUpdateMetadata({
+        ...metadata,
+        kelas: kelasLabel,
+        fase: nextFase,
+        jenjang: nextJenjang,
+        kelasSemester: `${kelasLabel} / ${nextFase}`,
+      });
+      return;
+    }
+    if (!hasSelectedSubject) {
+      onUpdateMetadata({
+        ...metadata,
+        kelas: kelasLabel,
+        fase: nextFase,
+        jenjang: nextJenjang,
+        kelasSemester: `${kelasLabel} / ${nextFase}`,
+      });
+      return;
+    }
     runAutoCpSync(
       metadata.mataPelajaran,
       kelasLabel,
@@ -328,6 +401,16 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
           ) || DAFTAR_KELAS.find((k) => k.fase === faseVal);
     const nextKelas = matchingKelas ? matchingKelas.label : metadata.kelas;
     const nextJenjang = matchingKelas ? matchingKelas.jenjang : activeJenjang;
+    if (!hasSelectedSubject) {
+      onUpdateMetadata({
+        ...metadata,
+        kelas: nextKelas,
+        fase: faseVal,
+        jenjang: nextJenjang,
+        kelasSemester: nextKelas ? `${nextKelas} / ${faseVal}` : faseVal,
+      });
+      return;
+    }
     runAutoCpSync(
       metadata.mataPelajaran,
       nextKelas,
@@ -338,6 +421,13 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
   };
 
   const handleSetJumlahBab = (count: number) => {
+    if (!hasSelectedSubject) {
+      setAnalysisError(
+        'Pilih Mata Pelajaran terlebih dahulu untuk membuat Bab CP otomatis, atau klik "Isi Bab & Lingkup Materi Manual".'
+      );
+      return;
+    }
+    setAnalysisError(null);
     const targetCount = Math.max(1, Math.min(20, count));
     const nextBabList: BabMateriConfig[] = [...babList];
 
@@ -803,7 +893,6 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
   };
 
   const handleRemoveBab = (id: string) => {
-    if (babList.length <= 1) return;
     const nextBabList = babList.filter((b) => b.id !== id);
     const nextTotal = nextBabList.reduce(
       (sum, b) => sum + Math.max(0, Number(b.jumlahSoal) || 0),
@@ -1102,15 +1191,15 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-extrabold tracking-tight text-[#2B313B]">
-                  Menu Utama — Profil Guru &amp; Identitas Pengajaran
+                  2. Profil Guru &amp; Identitas Pengajaran
                 </h2>
                 <span className="text-xs font-medium text-slate-400">·</span>
                 <span className="text-xs font-semibold text-[#524E92]">
-                  Utama
+                  Menu 02
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-slate-500">
-                Isi data guru, mata pelajaran, dan kelas/fase di sini. Seluruh isian otomatis tersinkron ke pengaturan Data Soal, acuan CP, Kisi-Kisi, Kartu Soal, dan Kumpulan Soal.
+                Isi data guru, mata pelajaran, dan kelas/fase di sini. Seluruh isian otomatis tersinkron ke pengaturan Data Soal, acuan CP, Kisi-Kisi, Kartu Soal, dan Naskah Soal.
               </p>
             </div>
           </div>
@@ -1192,14 +1281,14 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               className="mt-1.5 grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-[#F6F7F9] p-1"
             >
               {DAFTAR_JENJANG.map((j) => {
-                const active = activeJenjang === j.value;
+                const active = hasSelectedJenjang && activeJenjang === j.value;
                 return (
                   <button
                     key={j.value}
                     type="button"
                     onClick={() => handleJenjangChange(j.value)}
                     aria-pressed={active}
-                    className={`min-h-[38px] rounded-lg px-2 py-1.5 text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                    className={`min-h-[38px] rounded-lg px-2 py-1 text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                       active
                         ? 'bg-[#383F4A] text-white shadow-xs'
                         : 'text-slate-600 hover:bg-white/80 hover:text-[#2B313B]'
@@ -1217,7 +1306,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               htmlFor="profil-mapel"
               className="block text-xs font-semibold text-slate-900"
             >
-              Mata Pelajaran {activeJenjang} (Tersinkron Otomatis)
+              Mata Pelajaran {hasSelectedJenjang ? activeJenjang : ''} (Tersinkron Otomatis)
             </label>
             <select
               id="profil-mapel"
@@ -1239,6 +1328,11 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               }}
               className="mt-1.5 w-full rounded-xl border border-slate-200 bg-[#F6F7F9] px-3.5 py-2.5 text-sm text-[#2B313B] focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
             >
+              {!metadata.mataPelajaran && (
+                <option value="" disabled>
+                  -- Pilih Mata Pelajaran --
+                </option>
+              )}
               {activeSubjectGroups.map((groupLabel) => {
                 const items = activeSubjectCatalog.filter(
                   (s) => s.group === groupLabel
@@ -1263,7 +1357,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               <div className="mt-2 flex gap-1.5">
                 <input
                   type="text"
-                  placeholder={`Masukkan nama mata pelajaran ${activeJenjang}...`}
+                  placeholder={`Masukkan nama mata pelajaran ${hasSelectedJenjang ? activeJenjang : ''}...`}
                   value={metadata.mataPelajaran}
                   onChange={(e) => {
                     const nextVal = e.target.value;
@@ -1293,7 +1387,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                       true
                     )
                   }
-                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#2B313B] hover:bg-[#F6F7F9] shadow-xs transition-all whitespace-nowrap cursor-pointer"
+                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-[#2B313B] hover:bg-[#F6F7F9] shadow-xs transition-all whitespace-nowrap cursor-pointer"
                 >
                   Sinkron
                 </button>
@@ -1303,12 +1397,12 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
 
           <div className="lg:col-span-4">
             <span className="block text-xs font-semibold text-[#2B313B]">
-              Kelas / Fase {activeJenjang} (Tersinkron Otomatis)
+              Kelas / Fase {hasSelectedJenjang ? activeJenjang : ''} (Tersinkron Otomatis)
             </span>
             <div className="mt-1.5 grid grid-cols-2 gap-2.5">
               <div>
                 <label htmlFor="profil-kelas" className="sr-only">
-                  Kelas {activeJenjang}
+                  Kelas {hasSelectedJenjang ? activeJenjang : ''}
                 </label>
                 <select
                   id="profil-kelas"
@@ -1316,6 +1410,11 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   onChange={(e) => handleKelasChange(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-[#F6F7F9] px-3.5 py-2.5 text-sm text-[#2B313B] focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
                 >
+                  {!metadata.kelas && (
+                    <option value="" disabled>
+                      -- Pilih Kelas --
+                    </option>
+                  )}
                   {filteredKelasOptions.map((k) => (
                     <option key={k.label} value={k.label}>
                       {k.label}
@@ -1325,7 +1424,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               </div>
               <div>
                 <label htmlFor="profil-fase" className="sr-only">
-                  Fase {activeJenjang}
+                  Fase {hasSelectedJenjang ? activeJenjang : ''}
                 </label>
                 <select
                   id="profil-fase"
@@ -1333,6 +1432,11 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   onChange={(e) => handleFaseChange(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-[#F6F7F9] px-3.5 py-2.5 text-sm text-[#2B313B] focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
                 >
+                  {!metadata.fase && (
+                    <option value="" disabled>
+                      -- Pilih Fase --
+                    </option>
+                  )}
                   {filteredFaseOptions.map((f) => (
                     <option key={f.value} value={f.value}>
                       {f.value}
@@ -1463,7 +1567,9 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                 </h2>
                 <span className="text-xs text-slate-400">·</span>
                 <span className="font-mono text-xs font-bold text-[#524E92]">
-                  {activeJenjang} · {metadata.fase} · CP 2025/2026
+                  {hasSelectedJenjang
+                    ? `${activeJenjang} · ${metadata.fase || '-'} · CP 2025/2026`
+                    : 'SD · SMP · SMA · CP 2025/2026'}
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-slate-500">
@@ -1493,23 +1599,23 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <div
             className={`rounded-2xl border p-4 transition-colors ${
-              cpAnalysis.regulationCode === 'CP_046_2025'
+              hasSelectedSubject && cpAnalysis.regulationCode === 'CP_046_2025'
                 ? 'border-[#7BAE99]/50 bg-[#EAF3EF]/75'
                 : 'border-slate-200 bg-[#F6F7F9] opacity-80'
             }`}
           >
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-xs font-bold text-[#2B313B]">
-                {CP_REGULATIONS.CP_046_2025.short} — Mapel Umum &amp; Pilihan ({activeJenjang})
+                {CP_REGULATIONS.CP_046_2025.short} — Mapel Umum &amp; Pilihan ({hasSelectedJenjang ? activeJenjang : 'SD/SMP/SMA'})
               </span>
               <span
                 className={`font-mono text-xs font-bold ${
-                  cpAnalysis.regulationCode === 'CP_046_2025'
+                  hasSelectedSubject && cpAnalysis.regulationCode === 'CP_046_2025'
                     ? 'text-[#2D5E4B]'
                     : 'text-slate-400'
                 }`}
               >
-                {cpAnalysis.regulationCode === 'CP_046_2025' ? 'AKTIF' : 'SIAGA'}
+                {hasSelectedSubject && cpAnalysis.regulationCode === 'CP_046_2025' ? 'AKTIF' : 'SIAGA'}
               </span>
             </div>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
@@ -1519,23 +1625,23 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
 
           <div
             className={`rounded-2xl border p-4 transition-colors ${
-              cpAnalysis.regulationCode === 'CP_020_2026'
+              hasSelectedSubject && cpAnalysis.regulationCode === 'CP_020_2026'
                 ? 'border-[#7BAE99]/50 bg-[#EAF3EF]/75'
                 : 'border-slate-200 bg-[#F6F7F9] opacity-80'
             }`}
           >
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-xs font-bold text-[#2B313B]">
-                {CP_REGULATIONS.CP_020_2026.short} — Agama &amp; Budi Pekerti ({activeJenjang})
+                {CP_REGULATIONS.CP_020_2026.short} — Agama &amp; Budi Pekerti ({hasSelectedJenjang ? activeJenjang : 'SD/SMP/SMA'})
               </span>
               <span
                 className={`font-mono text-xs font-bold ${
-                  cpAnalysis.regulationCode === 'CP_020_2026'
+                  hasSelectedSubject && cpAnalysis.regulationCode === 'CP_020_2026'
                     ? 'text-[#2D5E4B]'
                     : 'text-slate-400'
                 }`}
               >
-                {cpAnalysis.regulationCode === 'CP_020_2026' ? 'AKTIF' : 'SIAGA'}
+                {hasSelectedSubject && cpAnalysis.regulationCode === 'CP_020_2026' ? 'AKTIF' : 'SIAGA'}
               </span>
             </div>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
@@ -1555,11 +1661,13 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-extrabold tracking-tight text-[#2B313B]">
-                  1. Data Soal (Jenjang {activeJenjang} · {metadata.fase})
+                  Pengaturan Data Soal {hasSelectedJenjang ? `(Jenjang ${activeJenjang} · ${metadata.fase || '-'})` : '(Belum Diatur)'}
                 </h2>
                 <span className="text-xs text-slate-400">·</span>
                 <span className="text-xs font-semibold text-[#524E92]">
-                  Distribusi Bab &amp; TP · PG {activeJenjang === 'SMA' ? 'Opsi A–E' : 'Opsi A–D'}
+                  {hasSelectedJenjang
+                    ? `Distribusi Bab & TP · PG ${activeJenjang === 'SMA' ? 'Opsi A–E' : 'Opsi A–D'}`
+                    : 'Distribusi Bab & TP · Pilih Jenjang & Mapel'}
                 </span>
               </div>
             </div>
@@ -1574,7 +1682,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               htmlFor="select-mapel"
               className="block text-xs font-bold text-[#2B313B]"
             >
-              A. Pilihan Mata Pelajaran ({activeJenjang})
+              A. Pilihan Mata Pelajaran {hasSelectedJenjang ? `(${activeJenjang})` : ''}
             </label>
             <select
               id="select-mapel"
@@ -1596,6 +1704,11 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               }}
               className="mt-2 w-full rounded-xl border border-slate-200 bg-[#F6F7F9] px-3.5 py-2.5 text-sm font-medium text-[#2B313B] focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
             >
+              {!metadata.mataPelajaran && (
+                <option value="" disabled>
+                  -- Pilih Mata Pelajaran --
+                </option>
+              )}
               {activeSubjectGroups.map((groupLabel) => {
                 const items = activeSubjectCatalog.filter(
                   (s) => s.group === groupLabel
@@ -1617,13 +1730,16 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               <option value="__CUSTOM__">+ Tulis Mata Pelajaran Lainnya</option>
             </select>
             <p className="mt-1.5 text-xs text-slate-500">
-              Kelompok: <span className="font-semibold text-slate-700">{cpAnalysis.smaGroup}</span>
+              Kelompok:{' '}
+              <span className="font-semibold text-slate-700">
+                {hasSelectedSubject ? cpAnalysis.smaGroup : 'Belum dipilih'}
+              </span>
             </p>
             {customSubjectMode && (
               <div className="mt-2 flex gap-1.5">
                 <input
                   type="text"
-                  placeholder={`Masukkan nama mata pelajaran ${activeJenjang}...`}
+                  placeholder={`Masukkan nama mata pelajaran ${hasSelectedJenjang ? activeJenjang : ''}...`}
                   value={metadata.mataPelajaran}
                   onChange={(e) => {
                     const nextVal = e.target.value;
@@ -1672,7 +1788,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               className="mt-2 grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-[#F6F7F9] p-1"
             >
               {DAFTAR_JENJANG.map((j) => {
-                const active = activeJenjang === j.value;
+                const active = hasSelectedJenjang && activeJenjang === j.value;
                 return (
                   <button
                     key={j.value}
@@ -1701,6 +1817,11 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   onChange={(e) => handleKelasChange(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-[#F6F7F9] px-3 py-2.5 text-sm font-medium text-[#2B313B] focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
                 >
+                  {!metadata.kelas && (
+                    <option value="" disabled>
+                      -- Pilih Kelas --
+                    </option>
+                  )}
                   {filteredKelasOptions.map((k) => (
                     <option key={k.label} value={k.label}>
                       {k.label}
@@ -1718,6 +1839,11 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   onChange={(e) => handleFaseChange(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-[#F6F7F9] px-3 py-2.5 text-sm font-medium text-[#2B313B] focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
                 >
+                  {!metadata.fase && (
+                    <option value="" disabled>
+                      -- Pilih Fase --
+                    </option>
+                  )}
                   {filteredFaseOptions.map((f) => (
                     <option key={f.value} value={f.value}>
                       {f.value}
@@ -1727,8 +1853,10 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               </div>
             </div>
             <p className="mt-1.5 text-xs text-slate-500">
-              {DAFTAR_FASE.find((f) => f.value === metadata.fase)?.label ||
-                metadata.fase}
+              {metadata.fase
+                ? DAFTAR_FASE.find((f) => f.value === metadata.fase)?.label ||
+                  metadata.fase
+                : 'Pilih jenjang, kelas, dan fase pembelajaran.'}
             </p>
           </div>
 
@@ -2089,10 +2217,9 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                     <td className="px-3.5 py-3 text-right">
                       <button
                         type="button"
-                        disabled={babList.length <= 1}
                         onClick={() => handleRemoveBab(bab.id)}
                         title="Hapus Bab"
-                        className="rounded-xl p-2 text-[#E05D44] hover:bg-[#FCEEEB] disabled:opacity-30 transition-colors cursor-pointer"
+                        className="rounded-xl p-2 text-[#E05D44] hover:bg-[#FCEEEB] transition-colors cursor-pointer"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -2436,11 +2563,11 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => onNavigateModule('kumpulan_soal')}
+                      onClick={() => onNavigateModule('naskah_soal')}
                       className="inline-flex items-center gap-1 rounded-xl border border-[#7BAE99]/40 bg-white px-3 py-1.5 text-[11px] font-bold text-[#2D5E4B] hover:bg-[#EAF3EF] transition-colors cursor-pointer"
                     >
                       <ClipboardList className="h-3 w-3" />
-                      Lihat Kumpulan Soal
+                      Lihat Naskah Soal
                     </button>
                   </div>
                 )}
@@ -2535,35 +2662,46 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {QUESTION_TYPES.map((t) => {
-                  const items = questions.filter((q) => q.type === t);
-                  if (items.length === 0) return null;
-                  const bobots = items.map((q) => Math.round(Number(q.bobot) || 0));
-                  const subtotal = bobots.reduce((s, val) => s + val, 0);
-                  const minBobot = Math.min(...bobots);
-                  const maxBobot = Math.max(...bobots);
-                  const bobotLabel =
-                    minBobot === maxBobot
-                      ? String(minBobot)
-                      : `${minBobot}–${maxBobot}`;
-                  return (
-                    <tr key={t} className="hover:bg-[#F6F7F9]/70 transition-colors">
-                      <td className="px-3.5 py-2.5 font-semibold text-[#2B313B] flex items-center gap-2">
-                        <span className={`w-2 h-2 rounded-full ${t === 'PG' ? 'bg-[#3B312E]' : t === 'JAWABAN_SINGKAT' ? 'bg-[#D9C598]' : t === 'MENJODOHKAN' ? 'bg-[#7BAE99]' : 'bg-[#524E92]'}`} />
-                        <span>{LABEL_JENIS_SOAL[t]}</span>
-                      </td>
-                      <td className="px-3.5 py-2.5 text-right font-mono text-slate-700 tabular-nums">
-                        {items.length}
-                      </td>
-                      <td className="px-3.5 py-2.5 text-right font-mono text-slate-700 tabular-nums">
-                        {bobotLabel}
-                      </td>
-                      <td className="px-3.5 py-2.5 text-right font-mono font-bold text-[#2B313B] tabular-nums">
-                        {subtotal}
-                      </td>
-                    </tr>
-                  );
-                })}
+                {questions.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={4}
+                      className="px-3.5 py-6 text-center text-xs text-slate-500"
+                    >
+                      Belum ada butir soal. Tambahkan Bab dan atur komposisi soal di atas.
+                    </td>
+                  </tr>
+                ) : (
+                  QUESTION_TYPES.map((t) => {
+                    const items = questions.filter((q) => q.type === t);
+                    if (items.length === 0) return null;
+                    const bobots = items.map((q) => Math.round(Number(q.bobot) || 0));
+                    const subtotal = bobots.reduce((s, val) => s + val, 0);
+                    const minBobot = Math.min(...bobots);
+                    const maxBobot = Math.max(...bobots);
+                    const bobotLabel =
+                      minBobot === maxBobot
+                        ? String(minBobot)
+                        : `${minBobot}–${maxBobot}`;
+                    return (
+                      <tr key={t} className="hover:bg-[#F6F7F9]/70 transition-colors">
+                        <td className="px-3.5 py-2.5 font-semibold text-[#2B313B] flex items-center gap-2">
+                          <span className={`w-2 h-2 rounded-full ${t === 'PG' ? 'bg-[#3B312E]' : t === 'JAWABAN_SINGKAT' ? 'bg-[#D9C598]' : t === 'MENJODOHKAN' ? 'bg-[#7BAE99]' : 'bg-[#524E92]'}`} />
+                          <span>{LABEL_JENIS_SOAL[t]}</span>
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-mono text-slate-700 tabular-nums">
+                          {items.length}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-mono text-slate-700 tabular-nums">
+                          {bobotLabel}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-mono font-bold text-[#2B313B] tabular-nums">
+                          {subtotal}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
               <tfoot>
                 <tr className="border-t border-slate-200 bg-[#F6F7F9]">

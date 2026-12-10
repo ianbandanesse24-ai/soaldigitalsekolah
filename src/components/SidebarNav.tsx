@@ -11,12 +11,13 @@ import {
   FolderOpen,
   Layers,
   LayoutDashboard,
+  LogOut,
   Plus,
   RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
   Upload,
-  UserCircle2,
+  UserCheck,
   X,
 } from 'lucide-react';
 import { ActiveModule, ExamMetadata, QuestionItem } from '../types/exam';
@@ -26,9 +27,11 @@ interface SidebarNavProps {
   onSelectModule: (mod: ActiveModule) => void;
   metadata: ExamMetadata;
   questions: QuestionItem[];
+  currentUserName?: string;
   onExportJson: () => void;
   onImportJson: (file: File) => void;
   onResetDefault: () => void;
+  onLogout?: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
   onAddNewBab?: () => void;
@@ -43,9 +46,11 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   onSelectModule,
   metadata,
   questions,
+  currentUserName,
   onExportJson,
   onImportJson,
   onResetDefault,
+  onLogout,
   mobileOpen,
   onCloseMobile,
   onAddNewBab,
@@ -79,10 +84,16 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
     {
-      id: 'data_soal',
-      label: 'Data Soal',
-      shortLabel: 'Data Soal',
+      id: 'dashboard',
+      label: 'Dashboard',
+      shortLabel: 'Dashboard',
       icon: LayoutDashboard,
+    },
+    {
+      id: 'profil_guru',
+      label: 'Profil Guru',
+      shortLabel: 'Profil',
+      icon: UserCheck,
     },
     {
       id: 'kisi_kisi',
@@ -97,8 +108,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       icon: Layers,
     },
     {
-      id: 'kumpulan_soal',
-      label: 'Kumpulan Soal',
+      id: 'naskah_soal',
+      label: 'Naskah Soal',
       shortLabel: 'Naskah',
       icon: FileText,
     },
@@ -110,12 +121,24 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     setMobileToolsOpen(false);
   };
 
-  const initials = (metadata.penyusun || 'AL')
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() || '')
-    .join('') || 'AL';
+  const displayProfileName =
+    metadata.penyusun?.trim() || currentUserName?.trim() || 'Pengguna Baru';
+  const initials =
+    displayProfileName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || '')
+      .join('') || 'PB';
+  const profileSubtitleParts = [
+    metadata.jenjang?.trim(),
+    metadata.mataPelajaran?.trim(),
+    metadata.fase?.trim(),
+  ].filter(Boolean);
+  const profileSubtitle =
+    profileSubtitleParts.length > 0
+      ? profileSubtitleParts.join(' · ')
+      : 'Ruang kerja kosong';
 
   const renderSidebarBody = (isMobileDrawer = false) => (
     <div className="flex h-full flex-col justify-between">
@@ -124,7 +147,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         <div className="flex items-center justify-between px-1">
           <button
             type="button"
-            onClick={() => handleSelectAndClose('data_soal')}
+            onClick={() => handleSelectAndClose('dashboard')}
             className="flex items-center gap-2.5 text-left group cursor-pointer"
           >
             <svg
@@ -193,11 +216,10 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
           </button>
 
           <p className="mt-2.5 text-xs font-semibold text-white line-clamp-1 max-w-[190px]">
-            {metadata.penyusun}
+            {displayProfileName}
           </p>
           <p className="mt-0.5 text-[11px] text-white/60 truncate max-w-[190px]">
-            {metadata.jenjang ? `${metadata.jenjang} · ` : ''}
-            {metadata.mataPelajaran} · {metadata.fase}
+            {profileSubtitle}
           </p>
         </div>
 
@@ -248,35 +270,41 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
 
             {foldersExpanded && (
               <div className="mt-1 space-y-0.5 pl-4">
-                {babList.slice(0, 5).map((bab, idx) => {
-                  const dotColor =
-                    BAB_MARKER_COLORS[idx % BAB_MARKER_COLORS.length];
-                  return (
-                    <button
-                      key={bab.id}
-                      type="button"
-                      onClick={() => {
-                        onSelectModule('data_soal');
-                        onSelectBab?.(bab.id);
-                        onCloseMobile();
-                      }}
-                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-medium text-white/70 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          style={{ backgroundColor: dotColor }}
-                          className="h-2 w-2 shrink-0 rounded-[2px]"
-                        />
-                        <span className="truncate">
-                          {bab.namaBab || `Bab ${idx + 1}`}
+                {babList.length === 0 ? (
+                  <p className="px-2.5 py-1.5 text-[11px] text-white/45 italic">
+                    Belum ada Bab materi
+                  </p>
+                ) : (
+                  babList.slice(0, 5).map((bab, idx) => {
+                    const dotColor =
+                      BAB_MARKER_COLORS[idx % BAB_MARKER_COLORS.length];
+                    return (
+                      <button
+                        key={bab.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectModule('profil_guru');
+                          onSelectBab?.(bab.id);
+                          onCloseMobile();
+                        }}
+                        className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-medium text-white/70 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            style={{ backgroundColor: dotColor }}
+                            className="h-2 w-2 shrink-0 rounded-[2px]"
+                          />
+                          <span className="truncate">
+                            {bab.namaBab || `Bab ${idx + 1}`}
+                          </span>
                         </span>
-                      </span>
-                      <span className="font-mono text-[10px] text-white/50 tabular-nums shrink-0">
-                        {bab.jumlahSoal}
-                      </span>
-                    </button>
-                  );
-                })}
+                        <span className="font-mono text-[10px] text-white/50 tabular-nums shrink-0">
+                          {bab.jumlahSoal}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
               </div>
             )}
           </div>
@@ -300,18 +328,6 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
               >
                 {totalBobot} Pt
               </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                onOpenProfile?.();
-                onCloseMobile();
-              }}
-              className="flex min-h-[38px] w-full items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium text-white/75 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
-            >
-              <UserCircle2 className="h-4 w-4 text-white/65 shrink-0" />
-              <span>Profil &amp; Pengaturan</span>
             </button>
           </div>
         </nav>
@@ -351,26 +367,41 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-1.5 px-1">
+        <div className="flex items-center justify-between gap-1 px-1">
           <button
             type="button"
             onClick={() => {
               onExportJson();
               onCloseMobile();
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium text-white/70 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium text-white/70 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>Ekspor JSON</span>
+            <span>Ekspor</span>
           </button>
           <button
             type="button"
             onClick={() => setResetConfirmOpen(true)}
+            title="Kosongkan seluruh paket soal"
             className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium text-white/65 hover:bg-[#E05D44]/25 hover:text-white transition-colors cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>Reset</span>
           </button>
+          {onLogout && (
+            <button
+              type="button"
+              onClick={() => {
+                onLogout();
+                onCloseMobile();
+              }}
+              title="Keluar atau ganti akun"
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium text-white/75 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Keluar</span>
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -401,7 +432,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       {/* Mobile & Tablet Fixed Bottom Tab Bar (< lg) */}
       <nav
         aria-label="Navigasi bawah seluler"
-        className="no-print fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-5 items-center bg-[#525B67] border-t border-white/10 px-1 text-white shadow-[0_-8px_28px_-10px_rgba(30,41,59,0.4)] lg:hidden"
+        className="no-print fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-6 items-center bg-[#525B67] border-t border-white/10 px-1 text-white shadow-[0_-8px_28px_-10px_rgba(30,41,59,0.4)] lg:hidden"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -411,10 +442,10 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
               key={item.id}
               type="button"
               onClick={() => handleSelectAndClose(item.id)}
-              className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-all cursor-pointer"
+              className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 transition-all cursor-pointer"
             >
               <span
-                className={`flex h-8 w-10 items-center justify-center rounded-xl transition-all ${
+                className={`flex h-7 w-9 items-center justify-center rounded-xl transition-all ${
                   isActive
                     ? 'bg-[#383F4A] text-[#7BAE99] shadow-xs'
                     : 'text-white/80'
@@ -423,7 +454,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                 <Icon className="h-4 w-4" />
               </span>
               <span
-                className={`text-[10px] leading-none tracking-tight ${
+                className={`whitespace-nowrap text-[9.5px] sm:text-[10px] leading-none tracking-tight ${
                   isActive
                     ? 'font-bold text-white'
                     : 'font-medium text-white/75'
@@ -438,12 +469,12 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         <button
           type="button"
           onClick={() => setMobileToolsOpen(true)}
-          className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-white/80 hover:text-white transition-all cursor-pointer"
+          className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 text-white/80 hover:text-white transition-all cursor-pointer"
         >
-          <span className="flex h-8 w-10 items-center justify-center rounded-xl">
+          <span className="flex h-7 w-9 items-center justify-center rounded-xl">
             <SlidersHorizontal className="h-4 w-4" />
           </span>
-          <span className="text-[10px] leading-none font-medium text-white/80">
+          <span className="whitespace-nowrap text-[9.5px] sm:text-[10px] leading-none font-medium text-white/80">
             Berkas
           </span>
         </button>
@@ -542,8 +573,21 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                 className="flex min-h-[44px] items-center gap-3 rounded-2xl bg-[#FCEEEB] px-4 py-2.5 text-xs font-bold text-[#A63823] cursor-pointer"
               >
                 <RotateCcw className="h-4 w-4" />
-                <span>Muat Ulang Data Contoh Default</span>
+                <span>Kosongkan Paket Soal</span>
               </button>
+              {onLogout && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileToolsOpen(false);
+                    onLogout();
+                  }}
+                  className="flex min-h-[44px] items-center gap-3 rounded-2xl bg-slate-100 px-4 py-2.5 text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  <LogOut className="h-4 w-4" />
+                  <span>Keluar / Ganti Akun</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -621,10 +665,10 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-[#383F4A]/55 backdrop-blur-xs p-4">
           <div className="w-full max-w-sm rounded-[24px] bg-white p-6 text-[#2B313B] border border-slate-200 shadow-2xl">
             <h3 className="text-base font-extrabold text-[#2B313B]">
-              Muat Ulang Data Contoh?
+              Kosongkan Paket Soal?
             </h3>
             <p className="mt-2 text-xs leading-relaxed text-slate-600">
-              Tindakan ini akan mengembalikan daftar soal, bab, dan kisi-kisi ke kondisi awal. Pastikan Anda telah mencadangkan file JSON jika perlu.
+              Tindakan ini akan mengosongkan seluruh daftar soal, bab materi, kisi-kisi, dan identitas pada akun Anda. Pastikan Anda telah mencadangkan file JSON jika diperlukan.
             </p>
             <div className="mt-5 flex gap-2.5">
               <button
@@ -642,7 +686,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                 }}
                 className="flex-1 min-h-[44px] rounded-2xl bg-[#E05D44] py-2 text-xs font-bold text-white hover:bg-[#C74B34] transition-colors cursor-pointer"
               >
-                Ya, Muat Ulang
+                Ya, Kosongkan
               </button>
             </div>
           </div>

@@ -79,6 +79,7 @@ interface KartuSoalViewProps {
   onUpdateFields: (nextFields: ReferenceColumnDef[]) => void;
   onSmartFill?: () => void;
   smartFillNotice?: string | null;
+  onGoToDataSoal?: () => void;
 }
 
 export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
@@ -92,6 +93,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
   onUpdateFields,
   onSmartFill,
   smartFillNotice,
+  onGoToDataSoal,
 }) => {
   const [viewMode, setViewMode] = useState<'single' | 'all'>('single');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -524,7 +526,7 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
   return (
     <div className="space-y-6">
       <FormatAcuanUploader
-        title="3. Kartu Soal — Unggah Format Acuan"
+        title="4. Kartu Soal — Unggah Format Acuan"
         description="Unggah format acuan Kartu Soal (.docx, .xlsx, .csv, .pdf, atau gambar). Susunan field dan seluruh isian Kartu Soal, Rumusan, Kunci, serta Pembahasan akan terisi cerdas mengikuti acuan Anda."
         itemLabel="Field Kartu"
         acuan={acuan}
@@ -618,33 +620,36 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
             </button>
             <button
               type="button"
-              disabled={isExportingPdf}
+              disabled={isExportingPdf || questions.length === 0}
               onClick={handleExportPdf}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#E05D44]/35 bg-[#FCEEEB] px-3.5 py-2 text-xs font-bold text-[#A63823] hover:bg-[#FADFD9] disabled:opacity-60 whitespace-nowrap transition-all cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#E05D44]/35 bg-[#FCEEEB] px-3.5 py-2 text-xs font-bold text-[#A63823] hover:bg-[#FADFD9] disabled:opacity-50 whitespace-nowrap transition-all cursor-pointer"
             >
               <FileDown className="h-3.5 w-3.5" />
               {isExportingPdf ? 'Menyiapkan PDF...' : 'Download PDF'}
             </button>
             <button
               type="button"
+              disabled={questions.length === 0}
               onClick={handleExportWord}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#524E92]/30 bg-[#524E92]/10 px-3.5 py-2 text-xs font-bold text-[#524E92] hover:bg-[#524E92]/20 whitespace-nowrap transition-all cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#524E92]/30 bg-[#524E92]/10 px-3.5 py-2 text-xs font-bold text-[#524E92] hover:bg-[#524E92]/20 disabled:opacity-50 whitespace-nowrap transition-all cursor-pointer"
             >
               <FileText className="h-3.5 w-3.5" />
               Download Word
             </button>
             <button
               type="button"
+              disabled={questions.length === 0}
               onClick={() => downloadKartuSoalExcel(metadata, questions, fields)}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#7BAE99]/40 bg-[#EAF3EF] px-3.5 py-2 text-xs font-bold text-[#2D5E4B] hover:bg-[#D5E8E0] whitespace-nowrap transition-all cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#7BAE99]/40 bg-[#EAF3EF] px-3.5 py-2 text-xs font-bold text-[#2D5E4B] hover:bg-[#D5E8E0] disabled:opacity-50 whitespace-nowrap transition-all cursor-pointer"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
               Download Excel
             </button>
             <button
               type="button"
+              disabled={questions.length === 0}
               onClick={() => window.print()}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl bg-[#7BAE99] hover:bg-[#6A9E89] px-4 py-2 text-xs font-bold text-white shadow-xs whitespace-nowrap transition-all cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl bg-[#7BAE99] hover:bg-[#6A9E89] px-4 py-2 text-xs font-bold text-white shadow-xs disabled:opacity-50 whitespace-nowrap transition-all cursor-pointer"
             >
               <Printer className="h-3.5 w-3.5" />
               Cetak
@@ -678,8 +683,17 @@ export const KartuSoalView: React.FC<KartuSoalViewProps> = ({
               Belum ada Kartu Soal aktif.
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Tambahkan Bab &amp; Lingkup Materi pada menu <strong className="text-slate-700">Data Soal</strong> untuk membuat Kartu Soal secara otomatis.
+              Tambahkan Bab &amp; Lingkup Materi pada menu <strong className="text-slate-700">Profil Guru</strong> untuk membuat Kartu Soal secara otomatis.
             </p>
+            {onGoToDataSoal && (
+              <button
+                type="button"
+                onClick={onGoToDataSoal}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-2xl bg-[#524E92] hover:bg-[#433F7A] px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors cursor-pointer"
+              >
+                Buka Profil Guru &amp; Tambah Bab
+              </button>
+            )}
           </div>
         )}
         {displayedQuestions.map((q, cardIdx) => {

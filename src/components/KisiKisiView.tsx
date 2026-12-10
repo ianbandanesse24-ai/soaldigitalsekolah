@@ -69,6 +69,7 @@ interface KisiKisiViewProps {
   onUpdateColumns: (nextColumns: ReferenceColumnDef[]) => void;
   onSmartFill?: () => void;
   smartFillNotice?: string | null;
+  onGoToDataSoal?: () => void;
 }
 
 export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
@@ -82,6 +83,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
   onUpdateColumns,
   onSmartFill,
   smartFillNotice,
+  onGoToDataSoal,
 }) => {
   const [showMathBar, setShowMathBar] = useState(true);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
@@ -229,11 +231,13 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
 
   const cpReg =
     metadata.cpAcuanRegulasi ||
-    analyzeCpForSubjectAndPhase(
-      metadata.mataPelajaran,
-      metadata.fase,
-      metadata.kelas
-    ).regulationFull;
+    (metadata.mataPelajaran?.trim()
+      ? analyzeCpForSubjectAndPhase(
+          metadata.mataPelajaran,
+          metadata.fase,
+          metadata.kelas
+        ).regulationFull
+      : 'Belum dipilih (CP 046/2025 & CP 020/2026)');
 
   const handleExportPdf = async () => {
     setExportError(null);
@@ -629,7 +633,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
   return (
     <div className="space-y-6">
       <FormatAcuanUploader
-        title="2. Kisi-Kisi Soal — Unggah Format Acuan"
+        title="3. Kisi-Kisi Soal — Unggah Format Acuan"
         description="Unggah berkas format acuan Kisi-Kisi dari sekolah atau dinas (.xlsx, .csv, .docx, .pdf, atau gambar). Kolom tabel dan isian Tujuan Pembelajaran, Indikator, hingga kolom kustom akan terisi cerdas otomatis."
         itemLabel="Kolom"
         acuan={acuan}
@@ -652,7 +656,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
               </h2>
               <span className="text-xs text-slate-400">·</span>
               <span className="font-mono text-xs font-bold text-[#524E92]">
-                Modul 02 · Kisi-Kisi
+                Modul 03 · Kisi-Kisi
               </span>
             </div>
             <p className="mt-0.5 text-xs text-slate-500">
@@ -675,33 +679,36 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             </button>
             <button
               type="button"
-              disabled={isExportingPdf}
+              disabled={isExportingPdf || questions.length === 0}
               onClick={handleExportPdf}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#E05D44]/35 bg-[#FCEEEB] px-3.5 py-2 text-xs font-bold text-[#A63823] hover:bg-[#FADFD9] disabled:opacity-60 whitespace-nowrap transition-all cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#E05D44]/35 bg-[#FCEEEB] px-3.5 py-2 text-xs font-bold text-[#A63823] hover:bg-[#FADFD9] disabled:opacity-50 whitespace-nowrap transition-all cursor-pointer"
             >
               <FileDown className="h-3.5 w-3.5" />
               {isExportingPdf ? 'Menyiapkan PDF...' : 'Download PDF'}
             </button>
             <button
               type="button"
+              disabled={questions.length === 0}
               onClick={handleExportWord}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#524E92]/30 bg-[#524E92]/10 px-3.5 py-2 text-xs font-bold text-[#524E92] hover:bg-[#524E92]/20 whitespace-nowrap transition-all cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#524E92]/30 bg-[#524E92]/10 px-3.5 py-2 text-xs font-bold text-[#524E92] hover:bg-[#524E92]/20 disabled:opacity-50 whitespace-nowrap transition-all cursor-pointer"
             >
               <FileText className="h-3.5 w-3.5" />
               Download Word
             </button>
             <button
               type="button"
+              disabled={questions.length === 0}
               onClick={() => downloadKisiKisiExcel(metadata, questions, columns)}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#7BAE99]/40 bg-[#EAF3EF] px-3.5 py-2 text-xs font-bold text-[#2D5E4B] hover:bg-[#D5E8E0] whitespace-nowrap transition-all cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#7BAE99]/40 bg-[#EAF3EF] px-3.5 py-2 text-xs font-bold text-[#2D5E4B] hover:bg-[#D5E8E0] disabled:opacity-50 whitespace-nowrap transition-all cursor-pointer"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
               Download Excel
             </button>
             <button
               type="button"
+              disabled={questions.length === 0}
               onClick={() => window.print()}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl bg-[#7BAE99] hover:bg-[#6A9E89] px-4 py-2 text-xs font-bold text-white shadow-xs whitespace-nowrap transition-all cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl bg-[#7BAE99] hover:bg-[#6A9E89] px-4 py-2 text-xs font-bold text-white shadow-xs disabled:opacity-50 whitespace-nowrap transition-all cursor-pointer"
             >
               <Printer className="h-3.5 w-3.5" />
               Cetak
@@ -735,7 +742,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             Kisi-Kisi Penulisan Soal
           </h3>
           <p className="text-sm font-medium text-slate-700">
-            {metadata.judulUjian} · {metadata.kurikulum}
+            {metadata.judulUjian?.trim() || 'Judul Asesmen Belum Diisi'} · {metadata.kurikulum}
           </p>
           <p className="mt-0.5 text-xs font-semibold text-[#524E92] print:text-slate-700">
             Acuan: {cpReg}
@@ -747,7 +754,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             <span className="w-36 font-bold text-slate-700 shrink-0">
               Satuan Pendidikan
             </span>
-            <span className="text-slate-900">: {metadata.namaSekolah}</span>
+            <span className="text-slate-900">: {metadata.namaSekolah?.trim() || '-'}</span>
           </div>
           <div className="flex gap-2">
             <span className="w-32 font-bold text-slate-700 shrink-0">
@@ -759,20 +766,20 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             <span className="w-36 font-bold text-slate-700 shrink-0">
               Mata Pelajaran
             </span>
-            <span className="text-slate-900">: {metadata.mataPelajaran}</span>
+            <span className="text-slate-900">: {metadata.mataPelajaran?.trim() || '-'}</span>
           </div>
           <div className="flex gap-2">
             <span className="w-32 font-bold text-slate-700 shrink-0">
               Alokasi Waktu
             </span>
-            <span className="text-slate-900">: {metadata.alokasiWaktu}</span>
+            <span className="text-slate-900">: {metadata.alokasiWaktu?.trim() || '-'}</span>
           </div>
           <div className="flex gap-2">
             <span className="w-36 font-bold text-slate-700 shrink-0">
               Kelas / Fase
             </span>
             <span className="text-slate-900">
-              : {metadata.kelas} / {metadata.fase}
+              : {metadata.kelas?.trim() || '-'} / {metadata.fase?.trim() || '-'}
             </span>
           </div>
           <div className="flex gap-2">
@@ -804,10 +811,24 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
                 <tr>
                   <td
                     colSpan={columns.length}
-                    className="px-4 py-10 text-center text-xs text-slate-500 bg-white"
+                    className="px-4 py-12 text-center text-xs text-slate-500 bg-white"
                   >
-                    Belum ada butir soal. Isi Bab &amp; Lingkup Materi pada menu{' '}
-                    <strong className="text-slate-700">Data Soal</strong> untuk menghasilkan baris Kisi-Kisi secara otomatis.
+                    <p className="text-sm font-bold text-slate-800">
+                      Belum ada butir kisi-kisi soal.
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Isi mata pelajaran, Bab, &amp; Lingkup Materi pada menu{' '}
+                      <strong className="text-slate-700">Profil Guru</strong> untuk menghasilkan baris Kisi-Kisi secara otomatis.
+                    </p>
+                    {onGoToDataSoal && (
+                      <button
+                        type="button"
+                        onClick={onGoToDataSoal}
+                        className="mt-4 inline-flex items-center gap-1.5 rounded-2xl bg-[#7BAE99] hover:bg-[#6A9E89] px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors cursor-pointer"
+                      >
+                        Buka Profil Guru &amp; Tambah Bab
+                      </button>
+                    )}
                   </td>
                 </tr>
               ) : (

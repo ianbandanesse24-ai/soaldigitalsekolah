@@ -4,7 +4,12 @@ export type CognitiveLevel = 'C1' | 'C2' | 'C3' | 'C4' | 'C5' | 'C6';
 
 export type QuestionTier = 'LOTS' | 'MOTS' | 'HOTS';
 
-export type ActiveModule = 'data_soal' | 'kisi_kisi' | 'kartu_soal' | 'kumpulan_soal';
+export type ActiveModule =
+  | 'dashboard'
+  | 'profil_guru'
+  | 'kisi_kisi'
+  | 'kartu_soal'
+  | 'naskah_soal';
 
 export interface MatchingPair {
   id: string;

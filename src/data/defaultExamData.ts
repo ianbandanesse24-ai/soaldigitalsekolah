@@ -1231,8 +1231,34 @@ export const INITIAL_QUESTIONS: QuestionItem[] = redistributeBobotTotal100(
 ).map((item) => ({ ...item, isAutoDraft: true }));
 
 const INITIAL_METADATA_EMPTY: ExamMetadata = {
-  ...INITIAL_METADATA,
+  mataPelajaran: '',
+  kelas: '',
+  fase: '',
+  jenjang: '',
+  kelasSemester: '',
+  judulUjian: '',
+  namaSekolah: '',
+  kurikulum: KURIKULUM_TETAP,
+  cpAcuanRegulasi: '',
+  cpAcuanRingkasan: '',
+  tahunAjaran: '',
+  alokasiWaktu: '',
+  penyusun: '',
+  nipPenyusun: '',
+  namaWakasekKurikulum: '',
+  nipWakasekKurikulum: '',
+  namaKetuaTimPenyusun: '',
+  nipKetuaTimPenyusun: '',
+  namaKepalaSekolah: '',
+  nipKepalaSekolah: '',
   babMateriList: [],
+  selectedQuestionTypes: {
+    PG: true,
+    ESAY: true,
+    JAWABAN_SINGKAT: true,
+    MENJODOHKAN: true,
+  },
+  tingkatanPersentase: DEFAULT_TINGKATAN_PERSENTASE,
   jumlahTotalSoal: 0,
   komposisi: {
     PG: 0,
@@ -1240,6 +1266,8 @@ const INITIAL_METADATA_EMPTY: ExamMetadata = {
     MENJODOHKAN: 0,
     ESAY: 0,
   },
+  petunjukUmum: '',
+  enableCodeExecution: true,
 };
 
 export const INITIAL_PROJECT_STATE: ExamProjectState = {
