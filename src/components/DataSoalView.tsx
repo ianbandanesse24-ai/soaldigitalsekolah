@@ -19,6 +19,7 @@ import {
   Terminal,
   Trash2,
   UserCheck,
+  X,
 } from 'lucide-react';
 import {
   ActiveModule,
@@ -120,13 +121,28 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
   );
   const hasSelectedSubject = Boolean(metadata.mataPelajaran?.trim());
 
-  const [customSubjectMode, setCustomSubjectMode] = useState(
-    () =>
-      Boolean(metadata.mataPelajaran?.trim()) &&
-      !getSubjectCatalogForJenjang(
-        detectJenjangFromContext(metadata.jenjang, metadata.kelas, metadata.fase)
-      ).some((s) => s.name === metadata.mataPelajaran)
-  );
+  const savedCustomSubjects = useMemo(() => {
+    const base = Array.isArray(metadata.customSubjects)
+      ? metadata.customSubjects.map((s) => s.trim()).filter(Boolean)
+      : [];
+    const current = (metadata.mataPelajaran || '').trim();
+    if (
+      current &&
+      !activeSubjectCatalog.some(
+        (s) => s.name.toLowerCase() === current.toLowerCase()
+      ) &&
+      !base.some((s) => s.toLowerCase() === current.toLowerCase())
+    ) {
+      return [...base, current];
+    }
+    return base;
+  }, [metadata.customSubjects, metadata.mataPelajaran, activeSubjectCatalog]);
+
+  const [manualMapelTarget, setManualMapelTarget] = useState<
+    'profil' | 'soal' | null
+  >(null);
+  const [manualMapelInput, setManualMapelInput] = useState('');
+  const [manualMapelError, setManualMapelError] = useState<string | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [showMathBar, setShowMathBar] = useState(false);
   const [isAnalyzingAi, setIsAnalyzingAi] = useState(false);
@@ -140,15 +156,6 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
     insertAtCursor,
     convertActiveNotation,
   } = useMathFieldEditor();
-
-  useEffect(() => {
-    if (
-      !metadata.mataPelajaran?.trim() ||
-      activeSubjectCatalog.some((s) => s.name === metadata.mataPelajaran)
-    ) {
-      setCustomSubjectMode(false);
-    }
-  }, [activeSubjectCatalog, metadata.mataPelajaran]);
 
   useEffect(() => {
     return () => {
@@ -212,11 +219,12 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
     nextFase: string,
     nextJenjang: string,
     subjectChanged: boolean,
-    namaSekolahOverride?: string
+    namaSekolahOverride?: string,
+    customSubjectsOverride?: string[]
   ) => {
     if (!nextMataPelajaran.trim()) {
       setAnalysisError(
-        'Pilih atau tulis Mata Pelajaran terlebih dahulu sebelum menjalankan Analisis & Sinkron CP Otomatis.'
+        'Pilih atau tambahkan Mata Pelajaran terlebih dahulu sebelum menjalankan Analisis & Sinkron CP Otomatis.'
       );
       return;
     }
@@ -258,6 +266,10 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
       ...(namaSekolahOverride !== undefined
         ? { namaSekolah: namaSekolahOverride }
         : {}),
+      customSubjects:
+        customSubjectsOverride !== undefined
+          ? customSubjectsOverride
+          : savedCustomSubjects,
       mataPelajaran: nextMataPelajaran,
       kelas: resolvedKelas,
       fase: resolvedFase,
@@ -292,6 +304,79 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
     );
   };
 
+  const openManualMapelBox = (target: 'profil' | 'soal') => {
+    setManualMapelTarget(target);
+    setManualMapelInput('');
+    setManualMapelError(null);
+  };
+
+  const handleAddManualMapel = () => {
+    const trimmed = manualMapelInput.trim();
+    if (!trimmed) {
+      setManualMapelError('Ketik nama mata pelajaran manual terlebih dahulu.');
+      return;
+    }
+
+    const catalogMatch = activeSubjectCatalog.find(
+      (s) => s.name.toLowerCase() === trimmed.toLowerCase()
+    );
+    if (catalogMatch) {
+      setManualMapelTarget(null);
+      setManualMapelInput('');
+      setManualMapelError(null);
+      runAutoCpSync(
+        catalogMatch.name,
+        metadata.kelas,
+        metadata.fase,
+        activeJenjang,
+        catalogMatch.name.toLowerCase() !== metadata.mataPelajaran.trim().toLowerCase()
+      );
+      return;
+    }
+
+    const existingCustom = savedCustomSubjects.find(
+      (s) => s.toLowerCase() === trimmed.toLowerCase()
+    );
+    const chosenName = existingCustom || trimmed;
+    const nextCustomList = existingCustom
+      ? savedCustomSubjects
+      : [...savedCustomSubjects, trimmed];
+
+    setManualMapelTarget(null);
+    setManualMapelInput('');
+    setManualMapelError(null);
+
+    runAutoCpSync(
+      chosenName,
+      metadata.kelas,
+      metadata.fase,
+      activeJenjang,
+      chosenName.toLowerCase() !== metadata.mataPelajaran.trim().toLowerCase(),
+      undefined,
+      nextCustomList
+    );
+  };
+
+  const handleRemoveManualMapel = (subjectName: string) => {
+    const nextCustomList = savedCustomSubjects.filter(
+      (s) => s.toLowerCase() !== subjectName.toLowerCase()
+    );
+    const isCurrentlyActive =
+      metadata.mataPelajaran.trim().toLowerCase() === subjectName.toLowerCase();
+    onUpdateMetadata({
+      ...metadata,
+      customSubjects: nextCustomList,
+      ...(isCurrentlyActive
+        ? {
+            mataPelajaran: '',
+            cpAcuanRegulasi: '',
+            cpAcuanRingkasan: '',
+          }
+        : {}),
+    });
+    showTimedNotice(`Mata pelajaran manual "${subjectName}" dihapus dari daftar.`);
+  };
+
   const handleJenjangChange = (nextJenjang: EducationJenjang) => {
     if (hasSelectedJenjang && nextJenjang === activeJenjang) return;
     const jenjangDef = DAFTAR_JENJANG.find((j) => j.value === nextJenjang);
@@ -299,7 +384,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
     setAnalysisError(null);
 
     if (!hasSelectedSubject && babList.length === 0) {
-      setCustomSubjectMode(false);
+      setManualMapelTarget(null);
       onUpdateMetadata({
         ...metadata,
         jenjang: nextJenjang,
@@ -314,11 +399,16 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
     }
 
     const nextCatalog = getSubjectCatalogForJenjang(nextJenjang);
+    const keptCustom = savedCustomSubjects.find(
+      (s) => s.toLowerCase() === metadata.mataPelajaran.trim().toLowerCase()
+    );
     const keptSubject = nextCatalog.find(
       (s) => s.name.toLowerCase() === metadata.mataPelajaran.trim().toLowerCase()
     );
     const nextSubject = keptSubject
       ? keptSubject.name
+      : keptCustom
+      ? keptCustom
       : hasSelectedSubject
       ? 'Matematika'
       : '';
@@ -334,7 +424,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
         ? jenjangDef.defaultSekolah
         : metadata.namaSekolah;
 
-    setCustomSubjectMode(false);
+    setManualMapelTarget(null);
     if (!nextSubject) {
       onUpdateMetadata({
         ...metadata,
@@ -1302,21 +1392,35 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
           </div>
 
           <div className="lg:col-span-5">
-            <label
-              htmlFor="profil-mapel"
-              className="block text-xs font-semibold text-slate-900"
-            >
-              Mata Pelajaran {hasSelectedJenjang ? activeJenjang : ''} (Tersinkron Otomatis)
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="profil-mapel"
+                className="block text-xs font-semibold text-slate-900"
+              >
+                Mata Pelajaran {hasSelectedJenjang ? activeJenjang : ''} (Tersinkron Otomatis)
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  manualMapelTarget === 'profil'
+                    ? setManualMapelTarget(null)
+                    : openManualMapelBox('profil')
+                }
+                className="inline-flex items-center gap-1 rounded-lg border border-[#524E92]/30 bg-[#524E92]/10 px-2.5 py-1 text-[11px] font-bold text-[#524E92] hover:bg-[#524E92]/20 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Plus className="h-3 w-3" />
+                <span>Tambah Mapel Manual</span>
+              </button>
+            </div>
             <select
               id="profil-mapel"
-              value={customSubjectMode ? '__CUSTOM__' : metadata.mataPelajaran}
+              value={metadata.mataPelajaran}
               onChange={(e) => {
                 const val = e.target.value;
                 if (val === '__CUSTOM__') {
-                  setCustomSubjectMode(true);
+                  openManualMapelBox('profil');
                 } else {
-                  setCustomSubjectMode(false);
+                  setManualMapelTarget(null);
                   runAutoCpSync(
                     val,
                     metadata.kelas,
@@ -1332,6 +1436,15 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                 <option value="" disabled>
                   -- Pilih Mata Pelajaran --
                 </option>
+              )}
+              {savedCustomSubjects.length > 0 && (
+                <optgroup label="Mata Pelajaran Manual (Ditambahkan)">
+                  {savedCustomSubjects.map((name) => (
+                    <option key={`profil_custom_${name}`} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </optgroup>
               )}
               {activeSubjectGroups.map((groupLabel) => {
                 const items = activeSubjectCatalog.filter(
@@ -1351,46 +1464,106 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   </optgroup>
                 );
               })}
-              <option value="__CUSTOM__">+ Tulis Mata Pelajaran Lainnya</option>
+              <option value="__CUSTOM__">+ Tambah Mapel Manual...</option>
             </select>
-            {customSubjectMode && (
-              <div className="mt-2 flex gap-1.5">
-                <input
-                  type="text"
-                  placeholder={`Masukkan nama mata pelajaran ${hasSelectedJenjang ? activeJenjang : ''}...`}
-                  value={metadata.mataPelajaran}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    const analysis = analyzeCpForSubjectAndPhase(
-                      nextVal,
-                      metadata.fase,
-                      metadata.kelas,
-                      activeJenjang
-                    );
-                    onUpdateMetadata({
-                      ...metadata,
-                      mataPelajaran: nextVal,
-                      cpAcuanRegulasi: analysis.regulationFull,
-                      cpAcuanRingkasan: analysis.summary,
-                    });
-                  }}
-                  className="flex-1 rounded-xl border border-slate-200 bg-[#F6F7F9] px-3.5 py-2 text-sm text-[#2B313B] focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    runAutoCpSync(
-                      metadata.mataPelajaran,
-                      metadata.kelas,
-                      metadata.fase,
-                      activeJenjang,
-                      true
-                    )
-                  }
-                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-[#2B313B] hover:bg-[#F6F7F9] shadow-xs transition-all whitespace-nowrap cursor-pointer"
-                >
-                  Sinkron
-                </button>
+            {manualMapelTarget === 'profil' && (
+              <div className="mt-2 rounded-2xl border border-[#524E92]/25 bg-[#F6F7F9] p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-[#2B313B]">
+                    Tambah Mata Pelajaran Manual
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setManualMapelTarget(null)}
+                    aria-label="Tutup form mapel manual"
+                    className="rounded-lg p-1 text-slate-400 hover:bg-white hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="flex flex-wrap sm:flex-nowrap gap-1.5">
+                  <input
+                    type="text"
+                    autoFocus
+                    placeholder="Contoh: Bahasa Sunda, Tahfidz, Robotika..."
+                    value={manualMapelInput}
+                    onChange={(e) => {
+                      setManualMapelInput(e.target.value);
+                      if (manualMapelError) setManualMapelError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddManualMapel();
+                      }
+                    }}
+                    className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-[#2B313B] focus:border-[#524E92] focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddManualMapel}
+                    className="rounded-xl bg-[#524E92] hover:bg-[#433F7A] px-3.5 py-2 text-xs font-bold text-white whitespace-nowrap transition-colors cursor-pointer"
+                  >
+                    Tambahkan
+                  </button>
+                </div>
+                {manualMapelError && (
+                  <p className="text-[11px] font-semibold text-[#A63823]">
+                    {manualMapelError}
+                  </p>
+                )}
+                {savedCustomSubjects.length > 0 && (
+                  <div className="pt-1 border-t border-slate-200/80">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Mapel Manual Tersimpan
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {savedCustomSubjects.map((name) => {
+                        const isSelected =
+                          metadata.mataPelajaran.trim().toLowerCase() ===
+                          name.toLowerCase();
+                        return (
+                          <span
+                            key={`chip_profil_${name}`}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                              isSelected
+                                ? 'border-[#524E92] bg-[#524E92] text-white'
+                                : 'border-slate-200 bg-white text-[#2B313B]'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                runAutoCpSync(
+                                  name,
+                                  metadata.kelas,
+                                  metadata.fase,
+                                  activeJenjang,
+                                  true
+                                )
+                              }
+                              className="cursor-pointer"
+                            >
+                              {name}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveManualMapel(name)}
+                              aria-label={`Hapus ${name}`}
+                              className={`rounded p-0.5 cursor-pointer ${
+                                isSelected
+                                  ? 'hover:bg-white/20 text-white'
+                                  : 'hover:bg-slate-100 text-slate-400 hover:text-[#A63823]'
+                              }`}
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1678,21 +1851,35 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
         <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
           {/* A. Pilihan Mata Pelajaran */}
           <div>
-            <label
-              htmlFor="select-mapel"
-              className="block text-xs font-bold text-[#2B313B]"
-            >
-              A. Pilihan Mata Pelajaran {hasSelectedJenjang ? `(${activeJenjang})` : ''}
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="select-mapel"
+                className="block text-xs font-bold text-[#2B313B]"
+              >
+                A. Pilihan Mata Pelajaran {hasSelectedJenjang ? `(${activeJenjang})` : ''}
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  manualMapelTarget === 'soal'
+                    ? setManualMapelTarget(null)
+                    : openManualMapelBox('soal')
+                }
+                className="inline-flex items-center gap-1 rounded-lg border border-[#524E92]/30 bg-[#524E92]/10 px-2 py-0.5 text-[11px] font-bold text-[#524E92] hover:bg-[#524E92]/20 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Plus className="h-3 w-3" />
+                <span>Mapel Manual</span>
+              </button>
+            </div>
             <select
               id="select-mapel"
-              value={customSubjectMode ? '__CUSTOM__' : metadata.mataPelajaran}
+              value={metadata.mataPelajaran}
               onChange={(e) => {
                 const val = e.target.value;
                 if (val === '__CUSTOM__') {
-                  setCustomSubjectMode(true);
+                  openManualMapelBox('soal');
                 } else {
-                  setCustomSubjectMode(false);
+                  setManualMapelTarget(null);
                   runAutoCpSync(
                     val,
                     metadata.kelas,
@@ -1708,6 +1895,15 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                 <option value="" disabled>
                   -- Pilih Mata Pelajaran --
                 </option>
+              )}
+              {savedCustomSubjects.length > 0 && (
+                <optgroup label="Mata Pelajaran Manual (Ditambahkan)">
+                  {savedCustomSubjects.map((name) => (
+                    <option key={`soal_custom_${name}`} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </optgroup>
               )}
               {activeSubjectGroups.map((groupLabel) => {
                 const items = activeSubjectCatalog.filter(
@@ -1727,7 +1923,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   </optgroup>
                 );
               })}
-              <option value="__CUSTOM__">+ Tulis Mata Pelajaran Lainnya</option>
+              <option value="__CUSTOM__">+ Tambah Mapel Manual...</option>
             </select>
             <p className="mt-1.5 text-xs text-slate-500">
               Kelompok:{' '}
@@ -1735,44 +1931,104 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                 {hasSelectedSubject ? cpAnalysis.smaGroup : 'Belum dipilih'}
               </span>
             </p>
-            {customSubjectMode && (
-              <div className="mt-2 flex gap-1.5">
-                <input
-                  type="text"
-                  placeholder={`Masukkan nama mata pelajaran ${hasSelectedJenjang ? activeJenjang : ''}...`}
-                  value={metadata.mataPelajaran}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    const analysis = analyzeCpForSubjectAndPhase(
-                      nextVal,
-                      metadata.fase,
-                      metadata.kelas,
-                      activeJenjang
-                    );
-                    onUpdateMetadata({
-                      ...metadata,
-                      mataPelajaran: nextVal,
-                      cpAcuanRegulasi: analysis.regulationFull,
-                      cpAcuanRingkasan: analysis.summary,
-                    });
-                  }}
-                  className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-[#2B313B] focus:border-[#524E92] focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    runAutoCpSync(
-                      metadata.mataPelajaran,
-                      metadata.kelas,
-                      metadata.fase,
-                      activeJenjang,
-                      true
-                    )
-                  }
-                  className="rounded-xl border border-slate-200 bg-[#F6F7F9] px-3 py-2 text-xs font-bold text-[#2B313B] hover:bg-slate-200/70 whitespace-nowrap transition-colors cursor-pointer"
-                >
-                  Sinkron
-                </button>
+            {manualMapelTarget === 'soal' && (
+              <div className="mt-2 rounded-2xl border border-[#524E92]/25 bg-[#F6F7F9] p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-[#2B313B]">
+                    Tambah Mata Pelajaran Manual
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setManualMapelTarget(null)}
+                    aria-label="Tutup form mapel manual"
+                    className="rounded-lg p-1 text-slate-400 hover:bg-white hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="flex flex-wrap sm:flex-nowrap gap-1.5">
+                  <input
+                    type="text"
+                    autoFocus
+                    placeholder="Contoh: Bahasa Sunda, Tahfidz, Robotika..."
+                    value={manualMapelInput}
+                    onChange={(e) => {
+                      setManualMapelInput(e.target.value);
+                      if (manualMapelError) setManualMapelError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddManualMapel();
+                      }
+                    }}
+                    className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-[#2B313B] focus:border-[#524E92] focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddManualMapel}
+                    className="rounded-xl bg-[#524E92] hover:bg-[#433F7A] px-3.5 py-2 text-xs font-bold text-white whitespace-nowrap transition-colors cursor-pointer"
+                  >
+                    Tambahkan
+                  </button>
+                </div>
+                {manualMapelError && (
+                  <p className="text-[11px] font-semibold text-[#A63823]">
+                    {manualMapelError}
+                  </p>
+                )}
+                {savedCustomSubjects.length > 0 && (
+                  <div className="pt-1 border-t border-slate-200/80">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Mapel Manual Tersimpan
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {savedCustomSubjects.map((name) => {
+                        const isSelected =
+                          metadata.mataPelajaran.trim().toLowerCase() ===
+                          name.toLowerCase();
+                        return (
+                          <span
+                            key={`chip_soal_${name}`}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                              isSelected
+                                ? 'border-[#524E92] bg-[#524E92] text-white'
+                                : 'border-slate-200 bg-white text-[#2B313B]'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                runAutoCpSync(
+                                  name,
+                                  metadata.kelas,
+                                  metadata.fase,
+                                  activeJenjang,
+                                  true
+                                )
+                              }
+                              className="cursor-pointer"
+                            >
+                              {name}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveManualMapel(name)}
+                              aria-label={`Hapus ${name}`}
+                              className={`rounded p-0.5 cursor-pointer ${
+                                isSelected
+                                  ? 'hover:bg-white/20 text-white'
+                                  : 'hover:bg-slate-100 text-slate-400 hover:text-[#A63823]'
+                              }`}
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

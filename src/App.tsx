@@ -12,7 +12,6 @@ import {
   FileSpreadsheet,
   FileText,
   Layers,
-  LogOut,
   Menu,
   MoreVertical,
   Plus,
@@ -78,13 +77,6 @@ import { DataSoalView } from './components/DataSoalView';
 import { KisiKisiView } from './components/KisiKisiView';
 import { KartuSoalView } from './components/KartuSoalView';
 import { KumpulanSoalView } from './components/KumpulanSoalView';
-import { LoginModal } from './components/LoginModal';
-
-interface UserSession {
-  username: string;
-  role: 'admin' | 'guru';
-  nama: string;
-}
 
 const MODULE_TITLES: Record<ActiveModule, string> = {
   dashboard: 'Dashboard',
@@ -96,9 +88,7 @@ const MODULE_TITLES: Record<ActiveModule, string> = {
 
 const FOLDER_ICON_COLORS = ['#7BAE99', '#524E92', '#E05D44', '#383F4A'];
 
-function getStorageKey(username: string): string {
-  return `naskahuji_paket_soal_v1_${username.toLowerCase()}`;
-}
+const WORKSPACE_STORAGE_KEY = 'naskahuji_paket_soal_v1_workspace';
 
 function ensureTotalBobot100(questions: QuestionItem[]): QuestionItem[] {
   return isBobotIntegerAndMonotonic(questions)
@@ -188,9 +178,9 @@ function normalizeGradeAndPhase(
   };
 }
 
-function loadStateForUser(username: string): ExamProjectState {
+function loadWorkspaceState(): ExamProjectState {
   try {
-    const raw = localStorage.getItem(getStorageKey(username));
+    const raw = localStorage.getItem(WORKSPACE_STORAGE_KEY);
     if (!raw) return INITIAL_PROJECT_STATE;
     const parsed = JSON.parse(raw) as Partial<ExamProjectState>;
     if (!parsed.metadata || !Array.isArray(parsed.questions)) {
@@ -264,10 +254,32 @@ function loadStateForUser(username: string): ExamProjectState {
       };
     });
 
+    const rawCustomSubjects = Array.isArray(parsed.metadata.customSubjects)
+      ? parsed.metadata.customSubjects
+          .map((s) => (typeof s === 'string' ? s.trim() : ''))
+          .filter(Boolean)
+      : [];
+    const activeCatalogForLoaded = getSubjectCatalogForJenjang(
+      gradeInfo.jenjang || 'SMA'
+    );
+    const trimmedLoadedSubject = (parsed.metadata.mataPelajaran || '').trim();
+    const isLoadedSubjectInCatalog = activeCatalogForLoaded.some(
+      (s) => s.name.toLowerCase() === trimmedLoadedSubject.toLowerCase()
+    );
+    const normalizedCustomSubjects =
+      trimmedLoadedSubject &&
+      !isLoadedSubjectInCatalog &&
+      !rawCustomSubjects.some(
+        (s) => s.toLowerCase() === trimmedLoadedSubject.toLowerCase()
+      )
+        ? [...rawCustomSubjects, trimmedLoadedSubject]
+        : rawCustomSubjects;
+
     const nextMeta: ExamMetadata = {
       ...INITIAL_PROJECT_STATE.metadata,
       ...parsed.metadata,
       ...gradeInfo,
+      customSubjects: normalizedCustomSubjects,
       kelasSemester:
         gradeInfo.kelas && gradeInfo.fase
           ? `${gradeInfo.kelas} / ${gradeInfo.fase}`
@@ -340,63 +352,9 @@ function loadStateForUser(username: string): ExamProjectState {
 }
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<UserSession | null>(() => {
-    try {
-      const savedUser = sessionStorage.getItem('naskahuji_current_user');
-      if (savedUser) {
-        const u = JSON.parse(savedUser) as UserSession;
-        if (u?.username) return u;
-      }
-    } catch {
-      // ignore
-    }
-    return null;
-  });
-
-  const [project, setProject] = useState<ExamProjectState>(() => {
-    try {
-      const savedUser = sessionStorage.getItem('naskahuji_current_user');
-      if (savedUser) {
-        const u = JSON.parse(savedUser) as UserSession;
-        if (u?.username) {
-          return loadStateForUser(u.username);
-        }
-      }
-    } catch {
-      // ignore
-    }
-    return INITIAL_PROJECT_STATE;
-  });
-
-  const handleLoginSuccess = (user: UserSession) => {
-    try {
-      sessionStorage.setItem('naskahuji_current_user', JSON.stringify(user));
-    } catch {
-      // ignore
-    }
-    setCurrentUser(user);
-    setProject(loadStateForUser(user.username));
-    setActiveModule('dashboard');
-    setSearchQuery('');
-    setNotifOpen(false);
-    setOpenCardMenu(null);
-    setImportError(null);
-    setQuickNotice(null);
-  };
-
-  const handleLogout = () => {
-    try {
-      sessionStorage.removeItem('naskahuji_current_user');
-    } catch {
-      // ignore
-    }
-    setCurrentUser(null);
-    setProject(INITIAL_PROJECT_STATE);
-    setProfileModalOpen(false);
-    setNotifOpen(false);
-    setOpenCardMenu(null);
-    setActiveModule('dashboard');
-  };
+  const [project, setProject] = useState<ExamProjectState>(() =>
+    loadWorkspaceState()
+  );
 
   const [activeModule, setActiveModule] = useState<ActiveModule>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -417,8 +375,7 @@ export default function App() {
   const workspaceRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    if (!currentUser) return;
-    const storageKey = getStorageKey(currentUser.username);
+    const storageKey = WORKSPACE_STORAGE_KEY;
     const compactState: ExamProjectState = {
       ...project,
       kisiKisiAcuan: project.kisiKisiAcuan
@@ -465,7 +422,7 @@ export default function App() {
         // ignore if storage completely disabled
       }
     }
-  }, [project, currentUser]);
+  }, [project]);
 
   const showQuickBanner = (msg: string) => {
     setQuickNotice(msg);
@@ -732,8 +689,10 @@ export default function App() {
 
   const handleResetDefault = () => {
     setImportError(null);
-    if (currentUser) {
-      localStorage.removeItem(getStorageKey(currentUser.username));
+    try {
+      localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+    } catch {
+      // ignore
     }
     setProject({
       ...INITIAL_PROJECT_STATE,
@@ -779,12 +738,22 @@ export default function App() {
     }
 
     const nextCatalog = getSubjectCatalogForJenjang(nextJenjang);
+    const customList = Array.isArray(project.metadata.customSubjects)
+      ? project.metadata.customSubjects
+      : [];
+    const keptCustom = customList.find(
+      (s) => s.trim().toLowerCase() === currentSubject.toLowerCase()
+    );
     const keptSubject = nextCatalog.find(
       (s) =>
         s.name.toLowerCase() ===
         project.metadata.mataPelajaran.trim().toLowerCase()
     );
-    const nextSubject = keptSubject ? keptSubject.name : 'Matematika';
+    const nextSubject = keptSubject
+      ? keptSubject.name
+      : keptCustom
+      ? keptCustom
+      : 'Matematika';
     const subjectChanged =
       nextSubject.toLowerCase() !==
       project.metadata.mataPelajaran.trim().toLowerCase();
@@ -1161,7 +1130,7 @@ export default function App() {
 
   const babList = project.metadata.babMateriList || [];
   const profileDisplayName =
-    project.metadata.penyusun?.trim() || currentUser?.nama || 'Pengguna Baru';
+    project.metadata.penyusun?.trim() || 'Pengguna Baru';
   const profileInitials =
     profileDisplayName
       .split(/\s+/)
@@ -1169,10 +1138,6 @@ export default function App() {
       .slice(0, 2)
       .map((part) => part[0]?.toUpperCase() || '')
       .join('') || 'PB';
-
-  if (!currentUser) {
-    return <LoginModal onLoginSuccess={handleLoginSuccess} />;
-  }
 
   return (
     <div className="min-h-screen bg-[#D6DADE] p-0 sm:p-4 lg:p-6 flex items-stretch justify-center print:bg-white print:p-0">
@@ -1196,11 +1161,9 @@ export default function App() {
           onSelectModule={setActiveModule}
           metadata={project.metadata}
           questions={project.questions}
-          currentUserName={currentUser.nama}
           onExportJson={() => downloadExamJson(project)}
           onImportJson={handleImportJson}
           onResetDefault={handleResetDefault}
-          onLogout={handleLogout}
           mobileOpen={mobileMenuOpen}
           onCloseMobile={() => setMobileMenuOpen(false)}
           onAddNewBab={handleAddNewBab}
@@ -1379,17 +1342,6 @@ export default function App() {
                 className="hidden sm:flex h-10 w-10 items-center justify-center rounded-xl bg-white border border-slate-200/80 text-slate-600 hover:bg-slate-50 hover:text-[#2B313B] transition-colors cursor-pointer"
               >
                 <Download className="h-4 w-4" />
-              </button>
-
-              {/* Logout / Switch Account Trigger */}
-              <button
-                type="button"
-                onClick={handleLogout}
-                title="Keluar atau ganti akun pengguna"
-                aria-label="Keluar atau ganti akun"
-                className="hidden sm:flex h-10 w-10 items-center justify-center rounded-xl bg-white border border-slate-200/80 text-slate-600 hover:bg-[#FCEEEB] hover:text-[#A63823] transition-colors cursor-pointer"
-              >
-                <LogOut className="h-4 w-4" />
               </button>
 
               {/* Sage Green Primary CTA ("Simpan Paket") */}
@@ -1943,7 +1895,7 @@ export default function App() {
                     </div>
                     <div className="min-w-0">
                       <p className="text-xs font-extrabold text-[#2B313B] truncate">
-                        {project.metadata.penyusun?.trim() || currentUser.nama}{' '}
+                        {project.metadata.penyusun?.trim() || 'Guru Penyusun'}{' '}
                         <span className="font-normal text-slate-400">·</span>{' '}
                         <span className="font-semibold text-slate-600">
                           {project.metadata.namaSekolah?.trim() || 'Satuan pendidikan belum diisi'}
@@ -2345,13 +2297,6 @@ export default function App() {
             </div>
 
             <div className="mt-5 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="min-h-[44px] rounded-2xl border border-[#E05D44]/35 bg-[#FCEEEB] px-3.5 py-2 text-xs font-bold text-[#A63823] hover:bg-[#FADFD9] transition-colors cursor-pointer"
-              >
-                Keluar
-              </button>
               <button
                 type="button"
                   onClick={() => {

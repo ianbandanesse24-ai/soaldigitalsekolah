@@ -113,6 +113,7 @@ export interface QuestionItem {
 
 export interface ExamMetadata {
   mataPelajaran: string;
+  customSubjects?: string[];
   kelas: string;
   fase: string;
   jenjang: string;

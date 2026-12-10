@@ -1232,6 +1232,7 @@ export const INITIAL_QUESTIONS: QuestionItem[] = redistributeBobotTotal100(
 
 const INITIAL_METADATA_EMPTY: ExamMetadata = {
   mataPelajaran: '',
+  customSubjects: [],
   kelas: '',
   fase: '',
   jenjang: '',

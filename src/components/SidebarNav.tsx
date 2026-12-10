@@ -11,7 +11,6 @@ import {
   FolderOpen,
   Layers,
   LayoutDashboard,
-  LogOut,
   Plus,
   RotateCcw,
   ShieldCheck,
@@ -27,11 +26,9 @@ interface SidebarNavProps {
   onSelectModule: (mod: ActiveModule) => void;
   metadata: ExamMetadata;
   questions: QuestionItem[];
-  currentUserName?: string;
   onExportJson: () => void;
   onImportJson: (file: File) => void;
   onResetDefault: () => void;
-  onLogout?: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
   onAddNewBab?: () => void;
@@ -46,11 +43,9 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   onSelectModule,
   metadata,
   questions,
-  currentUserName,
   onExportJson,
   onImportJson,
   onResetDefault,
-  onLogout,
   mobileOpen,
   onCloseMobile,
   onAddNewBab,
@@ -122,7 +117,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   };
 
   const displayProfileName =
-    metadata.penyusun?.trim() || currentUserName?.trim() || 'Pengguna Baru';
+    metadata.penyusun?.trim() || 'Pengguna Baru';
   const initials =
     displayProfileName
       .split(/\s+/)
@@ -388,20 +383,6 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
             <RotateCcw className="h-3.5 w-3.5" />
             <span>Reset</span>
           </button>
-          {onLogout && (
-            <button
-              type="button"
-              onClick={() => {
-                onLogout();
-                onCloseMobile();
-              }}
-              title="Keluar atau ganti akun"
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium text-white/75 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Keluar</span>
-            </button>
-          )}
         </div>
       </div>
     </div>
@@ -575,19 +556,6 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                 <RotateCcw className="h-4 w-4" />
                 <span>Kosongkan Paket Soal</span>
               </button>
-              {onLogout && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileToolsOpen(false);
-                    onLogout();
-                  }}
-                  className="flex min-h-[44px] items-center gap-3 rounded-2xl bg-slate-100 px-4 py-2.5 text-xs font-bold text-slate-700 cursor-pointer"
-                >
-                  <LogOut className="h-4 w-4" />
-                  <span>Keluar / Ganti Akun</span>
-                </button>
-              )}
             </div>
           </div>
         </div>
