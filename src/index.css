@@ -10,6 +10,7 @@
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    background-color: #d6dade;
   }
 
   h1, h2, h3, h4 {
@@ -41,6 +42,7 @@
     margin: 15mm 18mm;
   }
 
+  html,
   body {
     background: #ffffff !important;
     color: #0f172a !important;
@@ -75,3 +77,4 @@
     break-inside: avoid;
   }
 }
+

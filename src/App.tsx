@@ -1,26 +1,24 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
   Bell,
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  ClipboardList,
   Download,
+  FileCode2,
   FileSpreadsheet,
   FileText,
-  Filter,
   Layers,
-  LogOut,
   Menu,
-  PieChart,
+  MoreVertical,
   Plus,
   Printer,
-  RotateCcw,
   Save,
   Search,
   ShieldCheck,
-  Sparkles,
   Upload,
   X,
 } from 'lucide-react';
@@ -29,23 +27,25 @@ import {
   ExamMetadata,
   ExamProjectState,
   QuestionItem,
-  QuestionTier,
-  QuestionType,
   ReferenceColumnDef,
   UploadedFormatAcuan,
 } from './types/exam';
 import {
   analyzeCpForSubjectAndPhase,
+  buildBabListFromCpAnalysis,
   buildDefaultTpsForBab,
   cleanTujuanPembelajaranText,
 } from './data/cpReferences';
 import {
   assignTingkatanSoal,
+  DAFTAR_KELAS,
   DEFAULT_TINGKATAN_PERSENTASE,
+  distributeTotalAcrossCheckedTypes,
   INITIAL_PROJECT_STATE,
   isBobotIntegerAndMonotonic,
   KURIKULUM_TETAP,
   redistributeBobotTotal100,
+  syncQuestionsWithBabAndTypes,
   tierFromCognitiveLevel,
 } from './data/defaultExamData';
 import {
@@ -61,7 +61,11 @@ import {
   applyVisualAdaptationToQuestion,
   indicatorRequiresImage,
 } from './utils/visualHelpers';
-import { downloadExamJson } from './utils/exportHelpers';
+import {
+  downloadExamJson,
+  downloadKisiKisiExcel,
+  downloadKumpulanSoalHtmlA4,
+} from './utils/exportHelpers';
 import { SidebarNav } from './components/SidebarNav';
 import { DataSoalView } from './components/DataSoalView';
 import { KisiKisiView } from './components/KisiKisiView';
@@ -75,11 +79,13 @@ interface UserSession {
 }
 
 const MODULE_TITLES: Record<ActiveModule, string> = {
-  data_soal: 'Data Soal & Bab',
+  data_soal: 'Overview',
   kisi_kisi: 'Kisi-Kisi Soal',
   kartu_soal: 'Kartu Soal',
-  kumpulan_soal: 'Kumpulan Soal & Kunci',
+  kumpulan_soal: 'Kumpulan Soal',
 };
+
+const FOLDER_ICON_COLORS = ['#7BAE99', '#524E92', '#E05D44', '#383F4A'];
 
 function getStorageKey(username: string): string {
   return `naskahuji_paket_soal_v1_${username.toLowerCase()}`;
@@ -316,13 +322,16 @@ export default function App() {
   const [importError, setImportError] = useState<string | null>(null);
   const [quickNotice, setQuickNotice] = useState<string | null>(null);
 
-  // Halo Lab Dashboard UI States
   const [searchQuery, setSearchQuery] = useState('');
-  const [notificationOpen, setNotificationOpen] = useState(false);
-  const [quickExportOpen, setQuickExportOpen] = useState(false);
-  const [showDashboardDeck, setShowDashboardDeck] = useState(true);
+  const [donutMode, setDonutMode] = useState<'types' | 'tiers'>('types');
+  const [babListFilter, setBabListFilter] = useState<'bab' | 'actions'>('bab');
+  const [openCardMenu, setOpenCardMenu] = useState<ActiveModule | null>(null);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const jsonQuickInputRef = useRef<HTMLInputElement>(null);
+  const workspaceRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -374,6 +383,11 @@ export default function App() {
       }
     }
   }, [project, currentUser]);
+
+  const showQuickBanner = (msg: string) => {
+    setQuickNotice(msg);
+    setTimeout(() => setQuickNotice(null), 3500);
+  };
 
   const handleManualSave = () => {
     setProject((prev) => ({
@@ -507,8 +521,6 @@ export default function App() {
       setTimeout(() => setSmartFillNotice(null), 4000);
       return;
     }
-    const acuan = project.kisiKisiAcuan || project.kartuSoalAcuan;
-    if (!acuan) return;
 
     setProject((prev) => {
       const acuan = prev.kisiKisiAcuan || prev.kartuSoalAcuan;
@@ -601,6 +613,7 @@ export default function App() {
         setImportError(null);
         setSaveFeedback(true);
         setTimeout(() => setSaveFeedback(false), 2000);
+        showQuickBanner(`Berhasil mengimpor paket "${safeMeta.mataPelajaran}".`);
       } catch (err: unknown) {
         setImportError(
           err instanceof Error ? err.message : 'Gagal mengimpor file JSON.'
@@ -624,6 +637,68 @@ export default function App() {
     });
     setSaveFeedback(true);
     setTimeout(() => setSaveFeedback(false), 2000);
+    showQuickBanner('Paket soal dikembalikan ke data contoh awal.');
+  };
+
+  const handleQuickKelasSwitch = (kelasLabel: string) => {
+    const found = DAFTAR_KELAS.find((k) => k.label === kelasLabel);
+    const nextFase = found ? found.fase : project.metadata.fase;
+    const analysis = analyzeCpForSubjectAndPhase(
+      project.metadata.mataPelajaran,
+      nextFase,
+      kelasLabel
+    );
+    const nextBabList = buildBabListFromCpAnalysis(
+      analysis,
+      project.metadata.babMateriList || [],
+      project.metadata.mataPelajaran,
+      nextFase,
+      kelasLabel
+    );
+    const nextTotal = nextBabList.reduce(
+      (sum, b) => sum + Math.max(0, Number(b.jumlahSoal) || 0),
+      0
+    );
+    const selectedTypes = project.metadata.selectedQuestionTypes || {
+      PG: true,
+      ESAY: true,
+      JAWABAN_SINGKAT: true,
+      MENJODOHKAN: true,
+    };
+    const nextKomposisi = distributeTotalAcrossCheckedTypes(
+      nextTotal,
+      selectedTypes
+    );
+    const nextMetadata: ExamMetadata = {
+      ...project.metadata,
+      kelas: kelasLabel,
+      fase: nextFase,
+      jenjang: 'SMA',
+      kelasSemester: `${kelasLabel} / ${nextFase}`,
+      cpAcuanRegulasi: analysis.regulationFull,
+      cpAcuanRingkasan: analysis.summary,
+      babMateriList: nextBabList,
+      jumlahTotalSoal: nextTotal,
+      komposisi: nextKomposisi,
+    };
+    const syncedQuestions = syncQuestionsWithBabAndTypes(
+      project.questions,
+      nextBabList,
+      nextKomposisi,
+      selectedTypes,
+      project.metadata.mataPelajaran,
+      project.metadata.tingkatanPersentase || DEFAULT_TINGKATAN_PERSENTASE,
+      {
+        refreshCpMetadata: true,
+        subjectChanged: false,
+        kelas: kelasLabel,
+        fase: nextFase,
+      }
+    );
+    handleSyncMetadataAndQuestions(nextMetadata, syncedQuestions);
+    showQuickBanner(
+      `Berhasil disinkronkan ke ${kelasLabel} (${nextFase}) · ${nextBabList.length} Bab.`
+    );
   };
 
   const handleAddNewBab = () => {
@@ -658,18 +733,47 @@ export default function App() {
     };
 
     const nextBabList = [...existing, newBab];
-    const nextMeta = {
+    const nextTotal = nextBabList.reduce(
+      (sum, b) => sum + Math.max(0, Number(b.jumlahSoal) || 0),
+      0
+    );
+    const selectedTypes = project.metadata.selectedQuestionTypes || {
+      PG: true,
+      ESAY: true,
+      JAWABAN_SINGKAT: true,
+      MENJODOHKAN: true,
+    };
+    const nextKomposisi = distributeTotalAcrossCheckedTypes(
+      nextTotal,
+      selectedTypes
+    );
+    const nextMeta: ExamMetadata = {
       ...project.metadata,
       babMateriList: nextBabList,
+      jumlahTotalSoal: nextTotal,
+      komposisi: nextKomposisi,
     };
+    const synced = syncQuestionsWithBabAndTypes(
+      project.questions,
+      nextBabList,
+      nextKomposisi,
+      selectedTypes,
+      project.metadata.mataPelajaran,
+      project.metadata.tingkatanPersentase || DEFAULT_TINGKATAN_PERSENTASE,
+      {
+        refreshCpMetadata: false,
+        subjectChanged: false,
+        kelas: project.metadata.kelas,
+        fase: project.metadata.fase,
+      }
+    );
 
-    handleUpdateMetadata(nextMeta);
+    handleSyncMetadataAndQuestions(nextMeta, synced);
     setActiveModule('data_soal');
-    setQuickNotice(`Bab baru berhasil ditambahkan: "${namaBabVal}"`);
-    setTimeout(() => setQuickNotice(null), 3500);
+    showQuickBanner(`Bab baru ditambahkan: "${namaBabVal}"`);
   };
 
-  // Search Results Filter
+  // Search filter across questions and Bab
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
@@ -680,18 +784,32 @@ export default function App() {
         const ind = (item.indikator || '').toLowerCase();
         const tp = (item.tujuanPembelajaran || '').toLowerCase();
         const type = (item.type || '').toLowerCase();
+        const bab = (item.namaBab || item.materi || '').toLowerCase();
         return (
           numStr === q ||
           stem.includes(q) ||
           ind.includes(q) ||
           tp.includes(q) ||
-          type.includes(q)
+          type.includes(q) ||
+          bab.includes(q)
         );
       })
-      .slice(0, 5);
+      .slice(0, 6);
   }, [searchQuery, project.questions]);
 
-  // Statistics for Donut Storage Widget
+  const scrollToBabRow = (babId: string) => {
+    setActiveModule('data_soal');
+    window.setTimeout(() => {
+      const el = document.getElementById(`bab-row-${babId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        workspaceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 90);
+  };
+
+  // Real computed exam metrics
   const totalQuestions = project.questions.length;
   const countLots = project.questions.filter(
     (q) => (q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif)) === 'LOTS'
@@ -703,20 +821,119 @@ export default function App() {
     (q) => (q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif)) === 'HOTS'
   ).length;
   const countVisual = project.questions.filter(
-    (q) => q.butuhGambar || q.kodeSvg
+    (q) => Boolean(q.gambarUrl || q.kodeSvg || q.butuhGambar)
   ).length;
-
   const totalBobot =
     Math.round(
       project.questions.reduce((sum, q) => sum + (Number(q.bobot) || 0), 0) * 100
     ) / 100;
   const isBobot100 = totalBobot === 100;
 
+  const countPg = project.questions.filter((q) => q.type === 'PG').length;
+  const countSingkat = project.questions.filter(
+    (q) => q.type === 'JAWABAN_SINGKAT'
+  ).length;
+  const countJodoh = project.questions.filter(
+    (q) => q.type === 'MENJODOHKAN'
+  ).length;
+  const countEsai = project.questions.filter((q) => q.type === 'ESAY').length;
+
+  // Progress metrics for the 3 Vertical Halo Lab Folder Cards
+  const kisiReadyCount = project.questions.filter(
+    (q) => Boolean(q.indikator?.trim()) && Boolean(q.tujuanPembelajaran?.trim())
+  ).length;
+  const kisiPct = totalQuestions
+    ? Math.round((kisiReadyCount / totalQuestions) * 100)
+    : 0;
+
+  const kartuReadyCount = project.questions.filter(
+    (q) => Boolean(q.rumusanSoal?.trim()) && Boolean(q.pembahasan?.trim())
+  ).length;
+  const kartuPct = totalQuestions
+    ? Math.round((kartuReadyCount / totalQuestions) * 100)
+    : 0;
+
+  const naskahReadyCount = project.questions.filter(
+    (q) => Boolean(q.rumusanSoal?.trim()) && !q.isAutoDraft
+  ).length;
+  const naskahPct = totalQuestions
+    ? Math.min(
+        100,
+        Math.round(
+          ((isBobot100 ? naskahReadyCount : Math.floor(naskahReadyCount * 0.8)) /
+            Math.max(1, totalQuestions)) *
+            100
+        )
+      )
+    : 0;
+
+  // Donut Chart Segments matching Halo Lab Storage Ring (#D9C598, #524E92, #7BAE99, #3B312E)
+  const donutSegments = useMemo(() => {
+    const rawItems =
+      donutMode === 'types'
+        ? [
+            { label: 'Pilihan Ganda', value: countPg, color: '#3B312E' },
+            { label: 'Jawaban Singkat', value: countSingkat, color: '#D9C598' },
+            { label: 'Menjodohkan', value: countJodoh, color: '#7BAE99' },
+            { label: 'Uraian / Esai', value: countEsai, color: '#524E92' },
+          ]
+        : [
+            { label: 'LOTS (C1–C2)', value: countLots, color: '#7BAE99' },
+            { label: 'MOTS (C3)', value: countMots, color: '#D9C598' },
+            { label: 'HOTS (C4–C6)', value: countHots, color: '#524E92' },
+            { label: 'Dengan Visual', value: countVisual, color: '#3B312E' },
+          ];
+
+    const sum = Math.max(
+      1,
+      rawItems.reduce((acc, s) => acc + s.value, 0)
+    );
+    const radius = 44;
+    const circumference = 2 * Math.PI * radius;
+    let accumulated = 0;
+
+    return rawItems.map((item) => {
+      const length = (item.value / sum) * circumference;
+      const offset = -accumulated;
+      accumulated += length;
+      return {
+        ...item,
+        circumference,
+        dashArray: `${length} ${Math.max(0, circumference - length)}`,
+        dashOffset: offset,
+      };
+    });
+  }, [
+    donutMode,
+    countPg,
+    countSingkat,
+    countJodoh,
+    countEsai,
+    countLots,
+    countMots,
+    countHots,
+    countVisual,
+  ]);
+
+  const babList = project.metadata.babMateriList || [];
+
   return (
-    <div className="min-h-screen bg-[#D6DADE] p-0 sm:p-4 lg:p-6 flex flex-col justify-center items-center print:bg-white print:p-0 selection:bg-[#7BAE99]/30">
-      {/* Outer Application Frame matching Halo Lab aesthetic */}
-      <div className="w-full max-w-[1480px] bg-white rounded-none sm:rounded-[32px] shadow-2xl shadow-slate-400/25 sm:border sm:border-slate-300/70 overflow-hidden flex flex-col lg:flex-row print:rounded-none print:shadow-none print:border-none print:max-w-none min-h-screen sm:min-h-[92vh]">
-        {/* Left Dark Sidebar Component */}
+    <div className="min-h-screen bg-[#D6DADE] p-0 sm:p-4 lg:p-6 flex items-stretch justify-center print:bg-white print:p-0">
+      <input
+        ref={jsonQuickInputRef}
+        type="file"
+        accept=".json"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) handleImportJson(file);
+          e.target.value = '';
+        }}
+      />
+
+      {/* Main Rounded Application Frame matching Halo Lab "gig share" */}
+      <div className="w-full max-w-[1440px] rounded-none sm:rounded-[30px] bg-[#F6F7F9] shadow-[0_28px_70px_-18px_rgba(30,41,59,0.22)] overflow-hidden flex flex-col lg:flex-row print:rounded-none print:shadow-none print:max-w-none print:bg-white">
+        {/* Left Dark-Slate Sidebar (#525B67) + Mobile Bottom Bar */}
         <SidebarNav
           activeModule={activeModule}
           onSelectModule={setActiveModule}
@@ -728,93 +945,101 @@ export default function App() {
           mobileOpen={mobileMenuOpen}
           onCloseMobile={() => setMobileMenuOpen(false)}
           onAddNewBab={handleAddNewBab}
+          onOpenProfile={() => setProfileModalOpen(true)}
+          onSelectBab={scrollToBabRow}
         />
 
-        {/* Right Main Content Area */}
-        <div className="flex-1 flex flex-col min-w-0 bg-[#F6F7F9]">
-          {/* Top Bar Header (Halo Lab Style: Overview 185GB + Search + Bell + Arrow + Upgrade CTA) */}
-          <header className="no-print sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-8 py-3.5 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
-            {/* Left Zone: Hamburger + Title + Red Pill Badge */}
-            <div className="flex items-center gap-3">
+        {/* Main Workspace Canvas (#F6F7F9) */}
+        <div className="flex-1 min-w-0 flex flex-col pb-20 lg:pb-8">
+          {/* Top Header Bar */}
+          <header className="no-print px-4 sm:px-8 pt-5 pb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/60">
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="Buka menu navigasi"
-                className="rounded-xl p-2 text-slate-600 hover:bg-slate-100 lg:hidden transition-colors"
+                className="flex h-11 w-11 items-center justify-center rounded-xl bg-white border border-slate-200/80 text-[#2B313B] shadow-2xs hover:bg-slate-50 lg:hidden transition-colors shrink-0 cursor-pointer"
               >
                 <Menu className="h-5 w-5" />
               </button>
 
-              <div className="flex items-center gap-2.5">
-                <h1 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">
-                  Overview
+              <div className="flex items-center gap-2.5 min-w-0">
+                <h1 className="font-display text-lg sm:text-[22px] font-bold tracking-tight text-[#2B313B] truncate">
+                  {MODULE_TITLES[activeModule]}
                 </h1>
-                <span className="inline-flex items-center rounded-full bg-[#E05D44] px-2.5 py-0.5 text-[11px] font-bold text-white shadow-xs">
-                  {isBobot100 ? '100% Valid' : `${totalBobot}/100`}
-                </span>
-                <span className="hidden md:inline text-xs text-slate-400 font-medium">
-                  {project.metadata.mataPelajaran} · {project.metadata.kelas}
+                <span
+                  title={`Total ${totalQuestions} soal · Bobot ${totalBobot}/100`}
+                  className={`inline-flex items-center rounded-md px-2 py-0.5 font-mono text-[10px] font-bold text-white tabular-nums whitespace-nowrap ${
+                    isBobot100 ? 'bg-[#7BAE99]' : 'bg-[#E05D44]'
+                  }`}
+                >
+                  {totalQuestions} Soal
                 </span>
               </div>
             </div>
 
-            {/* Right Zone: Search Input + Notification + Arrow + Primary Sage CTA */}
-            <div className="flex items-center gap-2.5 sm:gap-3 ml-auto">
-              {/* Search Bar Input */}
+            {/* Center/Right Search + Utilities + Sage CTA */}
+            <div className="flex items-center gap-2 sm:gap-2.5 ml-auto flex-wrap sm:flex-nowrap">
+              {/* Search Box */}
               <div className="relative">
-                <div className="flex items-center rounded-full bg-[#EAECEF] px-3.5 py-1.5 focus-within:ring-2 focus-within:ring-[#7BAE99] transition-all">
+                <div className="flex h-10 items-center rounded-xl bg-white/80 border border-slate-200/70 px-3 focus-within:bg-white focus-within:border-[#524E92] focus-within:ring-2 focus-within:ring-[#524E92]/15 transition-all">
                   <Search className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                   <input
                     ref={searchInputRef}
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search something..."
-                    className="ml-2 w-28 sm:w-44 text-xs font-medium text-slate-800 placeholder-slate-400 bg-transparent focus:outline-none"
+                    placeholder="Cari soal, bab, TP..."
+                    className="ml-2 w-28 sm:w-44 text-xs font-medium text-[#2B313B] placeholder-slate-400 bg-transparent focus:outline-none"
                   />
                   {searchQuery && (
                     <button
                       type="button"
                       onClick={() => setSearchQuery('')}
-                      className="text-slate-400 hover:text-slate-700"
+                      aria-label="Bersihkan pencarian"
+                      className="text-slate-400 hover:text-slate-700 cursor-pointer"
                     >
-                      <X className="h-3 w-3" />
+                      <X className="h-3.5 w-3.5" />
                     </button>
                   )}
                 </div>
 
-                {/* Floating Search Results Dropdown */}
                 {searchQuery && (
-                  <div className="absolute right-0 top-10 z-40 w-80 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xl">
-                    <div className="flex items-center justify-between pb-1.5 border-b border-slate-100 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                      <span>Hasil Pencarian Soal</span>
-                      <span>{searchResults.length} Ditemukan</span>
+                  <div className="absolute right-0 top-11 z-50 w-80 rounded-2xl border border-slate-200 bg-white p-3 shadow-2xl">
+                    <div className="flex items-center justify-between pb-2 border-b border-slate-100 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                      <span>Hasil Pencarian</span>
+                      <span className="tabular-nums">
+                        {searchResults.length} Ditemukan
+                      </span>
                     </div>
                     {searchResults.length === 0 ? (
                       <p className="p-3 text-xs text-slate-500 text-center">
-                        Tidak ada soal yang cocok dengan "{searchQuery}".
+                        Tidak ada butir soal untuk &ldquo;{searchQuery}&rdquo;.
                       </p>
                     ) : (
-                      <div className="mt-1 space-y-1">
+                      <div className="mt-1.5 space-y-1">
                         {searchResults.map((q) => (
-                          <div
+                          <button
                             key={q.id}
+                            type="button"
                             onClick={() => {
                               setActiveModule('kumpulan_soal');
                               setSearchQuery('');
                             }}
-                            className="p-2 rounded-xl hover:bg-slate-50 cursor-pointer text-xs transition-colors"
+                            className="w-full text-left p-2 rounded-xl hover:bg-[#F6F7F9] text-xs transition-colors cursor-pointer"
                           >
-                            <div className="flex items-center justify-between font-bold text-slate-800">
-                              <span>No. {q.nomor} ({q.type})</span>
-                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                            <div className="flex items-center justify-between font-bold text-[#2B313B]">
+                              <span>
+                                No. {q.nomor} ({q.type})
+                              </span>
+                              <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#524E92]/10 text-[#524E92]">
                                 {q.levelKognitif}
                               </span>
                             </div>
                             <p className="mt-0.5 text-slate-600 line-clamp-1">
-                              {q.rumusanSoal || q.indikator || 'Soal tanpa rumusan'}
+                              {q.rumusanSoal || q.indikator || 'Butir soal'}
                             </p>
-                          </div>
+                          </button>
                         ))}
                       </div>
                     )}
@@ -822,551 +1047,788 @@ export default function App() {
                 )}
               </div>
 
-              {/* Notification Bell with Verification Checklist */}
+              {/* Bell Status Trigger */}
               <div className="relative">
                 <button
                   type="button"
-                  onClick={() => setNotificationOpen((v) => !v)}
-                  className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-white border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 shadow-xs transition-all"
-                  aria-label="Pemberitahuan & Status Verifikasi"
+                  onClick={() => setNotifOpen((v) => !v)}
+                  aria-label="Cek status kelengkapan paket"
+                  title="Status Kelengkapan Paket Soal"
+                  className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-white border border-slate-200/80 text-slate-600 hover:bg-slate-50 hover:text-[#2B313B] transition-colors cursor-pointer"
                 >
                   <Bell className="h-4 w-4" />
                   <span
-                    className={`absolute top-1.5 right-1.5 h-2 w-2 rounded-full ${
-                      isBobot100 ? 'bg-emerald-500' : 'bg-rose-500'
+                    className={`absolute top-2 right-2 h-2 w-2 rounded-full ${
+                      isBobot100 ? 'bg-[#7BAE99]' : 'bg-[#E05D44]'
                     }`}
                   />
                 </button>
 
-                {notificationOpen && (
-                  <div className="absolute right-0 top-11 z-40 w-84 rounded-3xl border border-slate-200 bg-white p-4 shadow-2xl">
+                {notifOpen && (
+                  <div className="absolute right-0 top-12 z-50 w-80 rounded-2xl border border-slate-200 bg-white p-4 text-[#2B313B] shadow-2xl">
                     <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
                       <div className="flex items-center gap-2">
                         <ShieldCheck className="h-4 w-4 text-[#7BAE99]" />
-                        <h4 className="text-xs font-bold text-slate-900">
-                          Status Kelengkapan Soal
+                        <h4 className="text-xs font-extrabold">
+                          Status Kelengkapan Paket
                         </h4>
                       </div>
                       <button
                         type="button"
-                        onClick={() => setNotificationOpen(false)}
-                        className="rounded-lg p-1 text-slate-400 hover:text-slate-700"
+                        onClick={() => setNotifOpen(false)}
+                        aria-label="Tutup status"
+                        className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 cursor-pointer"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
                     </div>
-
-                    <div className="mt-3 space-y-2.5 text-xs">
-                      <div className="flex items-start gap-2.5 rounded-xl bg-slate-50 p-2.5">
+                    <div className="mt-3 space-y-2 text-xs">
+                      <div className="flex items-start gap-2.5 rounded-xl bg-[#F6F7F9] p-2.5">
                         <CheckCircle2
                           className={`h-4 w-4 shrink-0 mt-0.5 ${
-                            isBobot100 ? 'text-[#3D6E59]' : 'text-[#E05D44]'
+                            isBobot100 ? 'text-[#2D5E4B]' : 'text-[#E05D44]'
                           }`}
                         />
-                        <div className="flex-1">
-                          <span className="font-semibold text-slate-900 block">
-                            Total Bobot Soal
-                          </span>
-                          <span className="text-slate-600 text-[11px]">
-                            {totalBobot} dari 100 poin ({isBobot100 ? 'Lengkap & Sesuai' : 'Perlu disesuaikan'})
-                          </span>
+                        <div>
+                          <p className="font-bold">Total Bobot Soal</p>
+                          <p className="text-[11px] text-slate-600 tabular-nums">
+                            {totalBobot} / 100 poin (
+                            {isBobot100 ? 'Tepat 100' : 'Menyesuaikan'})
+                          </p>
                         </div>
                       </div>
-
-                      <div className="flex items-start gap-2.5 rounded-xl bg-slate-50 p-2.5">
-                        <CheckCircle2 className="h-4 w-4 text-[#3D6E59] shrink-0 mt-0.5" />
-                        <div className="flex-1">
-                          <span className="font-semibold text-slate-900 block">
-                            Pemisahan Kurikulum Fase F
-                          </span>
-                          <span className="text-slate-600 text-[11px]">
-                            100% Bebas tumpang tindih Bab & TP antara Kelas XI dan XII
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-start gap-2.5 rounded-xl bg-slate-50 p-2.5">
-                        <CheckCircle2 className="h-4 w-4 text-[#3D6E59] shrink-0 mt-0.5" />
-                        <div className="flex-1">
-                          <span className="font-semibold text-slate-900 block">
-                            Visual & Diagram SVG
-                          </span>
-                          <span className="text-slate-600 text-[11px]">
-                            {countVisual} soal dilengkapi gambar/diagram presisi
-                          </span>
+                      <div className="flex items-start gap-2.5 rounded-xl bg-[#F6F7F9] p-2.5">
+                        <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-[#524E92]" />
+                        <div>
+                          <p className="font-bold">Visual &amp; Grafik</p>
+                          <p className="text-[11px] text-slate-600 tabular-nums">
+                            {countVisual} soal dilengkapi gambar / grafik siap cetak
+                          </p>
                         </div>
                       </div>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setNotificationOpen(false)}
-                      className="mt-3.5 w-full rounded-xl bg-slate-100 py-1.5 text-center text-xs font-semibold text-slate-700 hover:bg-slate-200 transition-colors"
-                    >
-                      Tutup
-                    </button>
                   </div>
                 )}
               </div>
 
-              {/* Quick Action / Print Menu */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setQuickExportOpen((v) => !v)}
-                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-white border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 shadow-xs transition-all"
-                  title="Menu Cetak & Ekspor Cepat"
-                >
-                  <Printer className="h-4 w-4" />
-                </button>
+              {/* Quick JSON Export Trigger */}
+              <button
+                type="button"
+                onClick={() => downloadExamJson(project)}
+                title="Cadangkan Paket (.json)"
+                aria-label="Cadangkan Paket JSON"
+                className="hidden sm:flex h-10 w-10 items-center justify-center rounded-xl bg-white border border-slate-200/80 text-slate-600 hover:bg-slate-50 hover:text-[#2B313B] transition-colors cursor-pointer"
+              >
+                <Download className="h-4 w-4" />
+              </button>
 
-                {quickExportOpen && (
-                  <div className="absolute right-0 top-11 z-40 w-48 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl text-xs font-semibold text-slate-700">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        window.print();
-                        setQuickExportOpen(false);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 hover:bg-slate-100 transition-colors text-left"
-                    >
-                      <Printer className="h-3.5 w-3.5 text-slate-600" />
-                      <span>Cetak Naskah (F4/A4)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        downloadExamJson(project);
-                        setQuickExportOpen(false);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 hover:bg-slate-100 transition-colors text-left"
-                    >
-                      <Download className="h-3.5 w-3.5 text-[#524E92]" />
-                      <span>Unduh File JSON</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveModule('kumpulan_soal');
-                        setQuickExportOpen(false);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 hover:bg-slate-100 transition-colors text-left"
-                    >
-                      <FileText className="h-3.5 w-3.5 text-[#3D6E59]" />
-                      <span>Lihat Kumpulan Soal</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Primary Action Button (Halo Lab Style: Soft Sage Green "Upgrade Plan" Button -> "Simpan Paket") */}
+              {/* Sage Green Primary CTA ("Simpan Paket") */}
               <button
                 type="button"
                 onClick={handleManualSave}
-                className={`flex items-center gap-1.5 rounded-xl px-4 sm:px-5 py-2 text-xs font-bold transition-all shadow-sm ${
+                className={`inline-flex h-10 items-center gap-1.5 rounded-xl px-4 text-xs font-bold text-white shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   saveFeedback
-                    ? 'bg-[#3D6E59] text-white'
-                    : 'bg-[#7BAE99] hover:bg-[#6FA08C] text-white active:scale-95'
+                    ? 'bg-[#2D5E4B]'
+                    : 'bg-[#7BAE99] hover:bg-[#6A9E89] active:scale-[0.98]'
                 }`}
               >
                 {saveFeedback ? (
                   <>
-                    <Check className="h-3.5 w-3.5" />
-                    <span>Tersimpan!</span>
+                    <Check className="h-4 w-4" />
+                    <span>Tersimpan</span>
                   </>
                 ) : (
                   <>
                     <Save className="h-3.5 w-3.5" />
-                    <span>Simpan Paket</span>
+                    <span className="hidden sm:inline">Simpan Paket</span>
+                    <span className="sm:hidden">Simpan</span>
                   </>
                 )}
               </button>
             </div>
           </header>
 
-          {/* Quick Notice Banner if any */}
+          {/* Notice Banners */}
           {quickNotice && (
-            <div className="no-print mx-4 sm:mx-8 mt-3 rounded-2xl bg-emerald-100 border border-emerald-300 px-4 py-2 text-xs font-semibold text-emerald-900 flex items-center justify-between shadow-xs">
+            <div className="no-print mx-4 sm:mx-8 mt-3 rounded-xl border border-[#7BAE99]/40 bg-[#EAF3EF] px-4 py-2.5 text-xs font-bold text-[#2D5E4B] flex items-center justify-between">
               <span>{quickNotice}</span>
               <button
                 type="button"
                 onClick={() => setQuickNotice(null)}
-                className="text-emerald-700 hover:text-emerald-900"
+                className="text-[#2D5E4B] hover:opacity-75 cursor-pointer"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-4 w-4" />
               </button>
             </div>
           )}
 
-          {/* Main Body Viewport */}
-          <div className="flex-1 p-3 sm:p-6 lg:p-8 overflow-y-auto space-y-6 print:p-0 print:overflow-visible print:bg-white">
-            {/* Halo Lab Style: Kelola Modul & Folder Soal with Horizontal Cards Deck */}
-            <div className="no-print space-y-4">
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <div>
-                  <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
-                    Kelola Modul &amp; Folder Soal
-                  </h2>
-                  <p className="mt-1 text-xs sm:text-sm text-slate-500 max-w-xl">
-                    Akses cepat pengaturan Bab, format Kisi-Kisi, Kartu Soal bergambar, dan Naskah Siap Cetak.
-                  </p>
-                </div>
+          {importError && (
+            <div
+              role="alert"
+              className="no-print mx-4 sm:mx-8 mt-3 rounded-xl border border-[#E05D44]/35 bg-[#FCEEEB] px-4 py-2.5 text-xs font-bold text-[#A63823] flex items-center justify-between"
+            >
+              <span>{importError}</span>
+              <button
+                type="button"
+                onClick={() => setImportError(null)}
+                className="text-[#A63823] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
 
-                <div className="flex items-center gap-2">
+          {/* Main Content Body */}
+          <div className="px-4 sm:px-8 pt-6 space-y-6 print:p-0">
+            {/* Compact Quick Module Switcher when inside sub-modules */}
+            {activeModule !== 'data_soal' && (
+              <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 shadow-2xs">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setShowDashboardDeck((v) => !v)}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-xs transition-colors"
+                    onClick={() => setActiveModule('data_soal')}
+                    className="rounded-xl px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-[#F6F7F9] hover:text-[#2B313B] transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    <PieChart className="h-3.5 w-3.5 text-[#7BAE99]" />
-                    <span>{showDashboardDeck ? 'Sembunyikan Widget' : 'Tampilkan Widget'}</span>
+                    ← Overview &amp; Data Soal
+                  </button>
+                  <span className="text-slate-300">|</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveModule('kisi_kisi')}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      activeModule === 'kisi_kisi'
+                        ? 'bg-[#7BAE99] text-white'
+                        : 'text-slate-600 hover:bg-[#F6F7F9]'
+                    }`}
+                  >
+                    01 · Kisi-Kisi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveModule('kartu_soal')}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      activeModule === 'kartu_soal'
+                        ? 'bg-[#524E92] text-white'
+                        : 'text-slate-600 hover:bg-[#F6F7F9]'
+                    }`}
+                  >
+                    02 · Kartu Soal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveModule('kumpulan_soal')}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      activeModule === 'kumpulan_soal'
+                        ? 'bg-[#383F4A] text-white'
+                        : 'text-slate-600 hover:bg-[#F6F7F9]'
+                    }`}
+                  >
+                    03 · Kumpulan Soal
                   </button>
                 </div>
+
+                <select
+                  aria-label="Pilih kelas SMA"
+                  value={project.metadata.kelas}
+                  onChange={(e) => handleQuickKelasSwitch(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-[#F6F7F9] px-3 py-1.5 text-xs font-bold text-[#2B313B] focus:border-[#524E92] focus:outline-none cursor-pointer"
+                >
+                  {DAFTAR_KELAS.map((k) => (
+                    <option key={k.label} value={k.label}>
+                      {k.label}
+                    </option>
+                  ))}
+                </select>
               </div>
+            )}
 
-              {/* Cards Deck matching Halo Lab */}
-              <div className="flex items-stretch gap-3 overflow-x-auto pb-2 scrollbar-none">
-                {/* 1. Dashed "+ Add" Card */}
-                <div
-                  onClick={handleAddNewBab}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => e.key === 'Enter' && handleAddNewBab()}
-                  className="group flex w-16 sm:w-20 shrink-0 flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-white/60 hover:bg-white hover:border-[#7BAE99] cursor-pointer transition-all shadow-xs"
-                  title="Tambah Bab Baru"
-                >
-                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 group-hover:bg-[#7BAE99] group-hover:text-white text-slate-600 transition-colors">
-                    <Plus className="h-4 w-4" />
-                  </div>
-                  <span className="mt-2 text-[10px] font-bold text-slate-500 group-hover:text-slate-900">
-                    Tambah
-                  </span>
-                </div>
-
-                {/* 2. Marketing Card -> Data Soal & Bab (Sage Green #7BAE99) */}
-                <div
-                  onClick={() => setActiveModule('data_soal')}
-                  role="button"
-                  tabIndex={0}
-                  className={`flex flex-col justify-between w-36 sm:w-44 shrink-0 rounded-2xl p-4 cursor-pointer transition-all shadow-md ${
-                    activeModule === 'data_soal'
-                      ? 'bg-[#7BAE99] text-white ring-4 ring-[#7BAE99]/25 scale-[1.02]'
-                      : 'bg-[#7BAE99]/90 text-white hover:bg-[#7BAE99]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-xs font-semibold opacity-90">
-                    <span className="font-mono">01</span>
-                    <ClipboardList className="h-4 w-4" />
-                  </div>
-                  <div className="my-3">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/20">
-                      <svg className="h-5 w-5 text-white" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
-                      </svg>
-                    </div>
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-sm tracking-tight">Data Soal</h3>
-                    <p className="text-[11px] opacity-80 mt-0.5">
-                      {(project.metadata.babMateriList || []).length} Bab · {totalQuestions} Soal
+            {/* Halo Lab "Overview" Hero + Folder Showcase + Analytical Cards (shown on Overview / Data Soal) */}
+            {activeModule === 'data_soal' && (
+              <section className="no-print space-y-6">
+                {/* Row 1: Editorial Headline + Vertical "+" & 3 Tall Colored Folder Cards */}
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-center">
+                  {/* Left Headline Column */}
+                  <div className="xl:col-span-5 space-y-3">
+                    <h2 className="font-display text-2xl sm:text-[34px] font-bold tracking-tight text-[#2B313B] leading-[1.15]">
+                      Kelola perangkat
+                      <br />
+                      asesmen Anda
+                    </h2>
+                    <p className="text-xs sm:text-[13px] leading-relaxed text-slate-500 max-w-sm">
+                      Susun Kisi-Kisi, Kartu Soal, dan Naskah Siap Cetak A4 untuk{' '}
+                      <span className="font-semibold text-[#2B313B]">
+                        {project.metadata.mataPelajaran}
+                      </span>{' '}
+                      · {project.metadata.kurikulum}.
                     </p>
-                  </div>
-                </div>
 
-                {/* 3. Branding Card -> Kisi-Kisi Soal (Indigo Purple #524E92) */}
-                <div
-                  onClick={() => setActiveModule('kisi_kisi')}
-                  role="button"
-                  tabIndex={0}
-                  className={`flex flex-col justify-between w-36 sm:w-44 shrink-0 rounded-2xl p-4 cursor-pointer transition-all shadow-md ${
-                    activeModule === 'kisi_kisi'
-                      ? 'bg-[#524E92] text-white ring-4 ring-[#524E92]/25 scale-[1.02]'
-                      : 'bg-[#524E92]/90 text-white hover:bg-[#524E92]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-xs font-semibold opacity-90">
-                    <span className="font-mono">02</span>
-                    <FileSpreadsheet className="h-4 w-4" />
-                  </div>
-                  <div className="my-3">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/20">
-                      <svg className="h-5 w-5 text-white" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 14l-5-5 1.41-1.41L12 14.17l7.59-7.59L21 8l-9 9z" />
-                      </svg>
+                    <div className="pt-1 flex flex-wrap items-center gap-2">
+                      <select
+                        aria-label="Pilih kelas SMA"
+                        value={project.metadata.kelas}
+                        onChange={(e) => handleQuickKelasSwitch(e.target.value)}
+                        className="rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs font-bold text-[#2B313B] shadow-2xs focus:border-[#524E92] focus:outline-none cursor-pointer"
+                      >
+                        {DAFTAR_KELAS.map((k) => (
+                          <option key={k.label} value={k.label}>
+                            {k.label} · {k.fase}
+                          </option>
+                        ))}
+                      </select>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          workspaceRef.current?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'start',
+                          })
+                        }
+                        className="rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs font-bold text-[#524E92] hover:bg-[#524E92]/5 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        Atur Bab &amp; TP ↓
+                      </button>
                     </div>
                   </div>
-                  <div>
-                    <h3 className="font-bold text-sm tracking-tight">Kisi-Kisi</h3>
-                    <p className="text-[11px] opacity-80 mt-0.5">
-                      {project.kisiKisiColumns.length} Kolom Format
-                    </p>
-                  </div>
-                </div>
 
-                {/* 4. Your Gallery -> Kartu Soal (Graphic Dark Card #323842 with Coral Geometric Pattern) */}
-                <div
-                  onClick={() => setActiveModule('kartu_soal')}
-                  role="button"
-                  tabIndex={0}
-                  className={`relative overflow-hidden flex flex-col justify-between w-36 sm:w-44 shrink-0 rounded-2xl p-4 cursor-pointer transition-all shadow-md ${
-                    activeModule === 'kartu_soal'
-                      ? 'bg-[#323842] text-white ring-4 ring-[#323842]/25 scale-[1.02]'
-                      : 'bg-[#323842] text-white hover:bg-[#2b3038]'
-                  }`}
-                >
-                  {/* Geometric color mosaic matching the reference gallery thumbnail */}
-                  <div className="absolute top-0 right-0 w-24 h-24 pointer-events-none opacity-40">
-                    <div className="absolute top-0 right-0 w-16 h-16 bg-[#E05D44] rounded-bl-full" />
-                    <div className="absolute top-4 right-10 w-8 h-8 bg-amber-400 rotate-45" />
-                    <div className="absolute top-8 right-2 w-10 h-10 bg-indigo-500 rounded-full" />
-                  </div>
-
-                  <div className="flex items-center justify-between text-xs font-semibold opacity-90 relative z-10">
-                    <span className="font-mono">03</span>
-                    <Layers className="h-4 w-4" />
-                  </div>
-                  <div className="my-3 relative z-10">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 backdrop-blur-xs">
-                      <Layers className="h-5 w-5 text-amber-300" />
-                    </div>
-                  </div>
-                  <div className="relative z-10">
-                    <h3 className="font-bold text-sm tracking-tight">Kartu Soal</h3>
-                    <p className="text-[11px] opacity-80 mt-0.5">
-                      {countVisual} Visual Teruji
-                    </p>
-                  </div>
-                </div>
-
-                {/* 5. Kumpulan Soal & Cetak (Deep Slate Ocean #2D4150) */}
-                <div
-                  onClick={() => setActiveModule('kumpulan_soal')}
-                  role="button"
-                  tabIndex={0}
-                  className={`flex flex-col justify-between w-36 sm:w-44 shrink-0 rounded-2xl p-4 cursor-pointer transition-all shadow-md ${
-                    activeModule === 'kumpulan_soal'
-                      ? 'bg-[#2D4150] text-white ring-4 ring-[#2D4150]/25 scale-[1.02]'
-                      : 'bg-[#2D4150]/90 text-white hover:bg-[#2D4150]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-xs font-semibold opacity-90">
-                    <span className="font-mono">04</span>
-                    <FileText className="h-4 w-4" />
-                  </div>
-                  <div className="my-3">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/20">
-                      <Printer className="h-5 w-5 text-white" />
-                    </div>
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-sm tracking-tight">Kumpulan Soal</h3>
-                    <p className="text-[11px] opacity-80 mt-0.5">
-                      Siap Cetak F4 / A4
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Halo Lab Style: Storage & Last File Widgets (Collapsible Bento) */}
-            {showDashboardDeck && (
-              <div className="no-print grid grid-cols-1 md:grid-cols-12 gap-5">
-                {/* Left Card: Storage Donut Chart Widget (5 cols) */}
-                <div className="md:col-span-5 rounded-3xl bg-white p-5 sm:p-6 border border-slate-200/80 shadow-xs flex flex-col justify-between">
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                    <h3 className="text-sm font-extrabold text-slate-900 tracking-tight">
-                      Distribusi &amp; Bobot Soal
-                    </h3>
-                    <span className="text-xs text-slate-400 font-mono">
-                      {totalBobot}/100 Bobot
-                    </span>
-                  </div>
-
-                  {/* SVG Donut Chart */}
-                  <div className="py-4 flex flex-col items-center justify-center">
-                    <div className="relative flex items-center justify-center">
-                      <svg className="w-36 h-36 -rotate-90" viewBox="0 0 100 100">
-                        {/* Background ring */}
-                        <circle
-                          cx="50"
-                          cy="50"
-                          r="38"
-                          fill="transparent"
-                          stroke="#EAECEF"
-                          strokeWidth="14"
-                        />
-                        {/* LOTS slice (Sage Green) */}
-                        <circle
-                          cx="50"
-                          cy="50"
-                          r="38"
-                          fill="transparent"
-                          stroke="#7BAE99"
-                          strokeWidth="14"
-                          strokeDasharray={`${(countLots / (totalQuestions || 1)) * 238.7} 238.7`}
-                          strokeDashoffset="0"
-                        />
-                        {/* MOTS slice (Amber) */}
-                        <circle
-                          cx="50"
-                          cy="50"
-                          r="38"
-                          fill="transparent"
-                          stroke="#EAB308"
-                          strokeWidth="14"
-                          strokeDasharray={`${(countMots / (totalQuestions || 1)) * 238.7} 238.7`}
-                          strokeDashoffset={`-${(countLots / (totalQuestions || 1)) * 238.7}`}
-                        />
-                        {/* HOTS slice (Rose) */}
-                        <circle
-                          cx="50"
-                          cy="50"
-                          r="38"
-                          fill="transparent"
-                          stroke="#E05D44"
-                          strokeWidth="14"
-                          strokeDasharray={`${(countHots / (totalQuestions || 1)) * 238.7} 238.7`}
-                          strokeDashoffset={`-${((countLots + countMots) / (totalQuestions || 1)) * 238.7}`}
-                        />
-                      </svg>
-                      {/* Center percentage label matching 37% in reference */}
-                      <div className="absolute text-center leading-none">
-                        <span className="text-xl font-extrabold text-slate-900">
-                          {isBobot100 ? '100%' : `${Math.round(totalBobot)}%`}
-                        </span>
-                        <span className="block text-[10px] text-slate-400 font-medium mt-0.5">
-                          Tersusun
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Donut Legend matching reference 4-dots grid */}
-                    <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-xs w-full px-2">
-                      <div className="flex items-center gap-2">
-                        <span className="h-2.5 w-2.5 rounded-full bg-[#7BAE99]" />
-                        <div>
-                          <span className="text-slate-500 text-[10px] block">LOTS (C1–C2)</span>
-                          <span className="font-bold text-slate-800">{countLots} Soal</span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="h-2.5 w-2.5 rounded-full bg-[#EAB308]" />
-                        <div>
-                          <span className="text-slate-500 text-[10px] block">MOTS (C3)</span>
-                          <span className="font-bold text-slate-800">{countMots} Soal</span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="h-2.5 w-2.5 rounded-full bg-[#E05D44]" />
-                        <div>
-                          <span className="text-slate-500 text-[10px] block">HOTS (C4–C6)</span>
-                          <span className="font-bold text-slate-800">{countHots} Soal</span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="h-2.5 w-2.5 rounded-full bg-[#383F4A]" />
-                        <div>
-                          <span className="text-slate-500 text-[10px] block">Visual Presisi</span>
-                          <span className="font-bold text-slate-800">{countVisual} Soal</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Right Card: Last File / Recent Activity List Widget (7 cols) */}
-                <div className="md:col-span-7 rounded-3xl bg-white p-5 border border-slate-200/80 shadow-xs flex flex-col justify-between">
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                    <h3 className="text-sm font-extrabold text-slate-900 tracking-tight">
-                      Last File & Butir Soal Terkini
-                    </h3>
-                    <span className="text-xs text-slate-400">
-                      Total: {project.questions.length} Butir
-                    </span>
-                  </div>
-
-                  {/* List of items matching reference style (Rounded icon + Title + Avatars + Date) */}
-                  <div className="divide-y divide-slate-100 my-2">
-                    {project.questions.slice(0, 4).map((q, idx) => {
-                      const iconBg =
-                        q.type === 'PG'
-                          ? 'bg-[#7BAE99]/20 text-[#7BAE99]'
-                          : q.type === 'ESAY'
-                          ? 'bg-[#524E92]/20 text-[#524E92]'
-                          : q.type === 'JAWABAN_SINGKAT'
-                          ? 'bg-[#E05D44]/20 text-[#E05D44]'
-                          : 'bg-[#383F4A]/20 text-[#383F4A]';
-
-                      return (
-                        <div
-                          key={q.id}
-                          onClick={() => setActiveModule('kumpulan_soal')}
-                          className="flex items-center justify-between py-2.5 px-1 hover:bg-slate-50 rounded-xl cursor-pointer transition-colors"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className={`flex h-9 w-9 items-center justify-center rounded-xl font-bold text-xs ${iconBg}`}>
-                              {q.nomor}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold text-slate-900 truncate max-w-xs sm:max-w-md">
-                                {q.rumusanSoal || q.indikator || `Butir Soal #${q.nomor}`}
-                              </p>
-                              <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-0.5">
-                                <span>{q.type}</span>
-                                <span>·</span>
-                                <span className="font-semibold text-slate-600">{q.levelKognitif}</span>
-                                {q.butuhGambar && (
-                                  <>
-                                    <span>·</span>
-                                    <span className="text-emerald-700 font-semibold">Visual SVG</span>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-3 shrink-0 ml-2">
-                            <span className="text-[11px] text-slate-400 hidden sm:inline">
-                              Nov {7 + idx}, 2026
-                            </span>
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#7BAE99] bg-[#7BAE99]/10 px-2 py-0.5 rounded-full">
-                              <CheckCircle2 className="h-3 w-3" />
-                              Lolos
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                    <span>
-                      Modul Aktif: <strong className="text-slate-800">{MODULE_TITLES[activeModule]}</strong>
-                    </span>
+                  {/* Right Folder Cards Showcase (+ Slot + 01 Sage + 02 Indigo + 03 Dark Charcoal Geometric) */}
+                  <div className="xl:col-span-7 grid grid-cols-2 sm:grid-cols-[54px_1fr_1fr_1fr] gap-3.5 items-stretch">
+                    {/* Dashed "+" Quick Add Bab Slot */}
                     <button
                       type="button"
-                      onClick={() => setActiveModule('kumpulan_soal')}
-                      className="font-bold text-[#7BAE99] hover:underline"
+                      onClick={handleAddNewBab}
+                      title="Tambah Bab Baru"
+                      aria-label="Tambah Bab Baru"
+                      className="col-span-2 sm:col-span-1 min-h-[52px] sm:min-h-[176px] rounded-[20px] border-2 border-dashed border-slate-300/90 text-slate-500 hover:border-[#7BAE99] hover:bg-[#EAF3EF]/50 hover:text-[#2D5E4B] flex items-center justify-center transition-colors cursor-pointer"
                     >
-                      Buka Semua Butir →
+                      <Plus className="h-5 w-5" />
                     </button>
+
+                    {/* Folder 01: Sage Green -> Kisi-Kisi Soal */}
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setActiveModule('kisi_kisi')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') setActiveModule('kisi_kisi');
+                      }}
+                      className="relative min-h-[176px] rounded-[22px] bg-[#7BAE99] p-4 text-white shadow-[0_14px_28px_-12px_rgba(123,174,153,0.65)] hover:brightness-[1.03] transition-all flex flex-col justify-between cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-[11px] font-bold text-white/85 tabular-nums">
+                          01
+                        </span>
+                        <div
+                          className="relative"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            aria-label="Menu cepat Kisi-Kisi"
+                            onClick={() =>
+                              setOpenCardMenu(
+                                openCardMenu === 'kisi_kisi' ? null : 'kisi_kisi'
+                              )
+                            }
+                            className="flex h-7 w-7 items-center justify-center rounded-lg text-white/80 hover:bg-white/15 cursor-pointer"
+                          >
+                            <MoreVertical className="h-3.5 w-3.5" />
+                          </button>
+                          {openCardMenu === 'kisi_kisi' && (
+                            <div className="absolute right-0 top-8 z-40 w-44 rounded-2xl border border-slate-200 bg-white p-1.5 text-xs font-semibold text-[#2B313B] shadow-xl">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveModule('kisi_kisi');
+                                  setOpenCardMenu(null);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 hover:bg-[#F6F7F9] text-left cursor-pointer"
+                              >
+                                <BookOpen className="h-3.5 w-3.5 text-[#7BAE99]" />
+                                <span>Buka Kisi-Kisi</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  downloadKisiKisiExcel(
+                                    project.metadata,
+                                    project.questions,
+                                    project.kisiKisiColumns
+                                  );
+                                  setOpenCardMenu(null);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 hover:bg-[#F6F7F9] text-left cursor-pointer"
+                              >
+                                <FileSpreadsheet className="h-3.5 w-3.5 text-[#2D5E4B]" />
+                                <span>Ekspor Excel</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveModule('kisi_kisi');
+                                  setOpenCardMenu(null);
+                                  setTimeout(() => window.print(), 120);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 hover:bg-[#F6F7F9] text-left cursor-pointer"
+                              >
+                                <Printer className="h-3.5 w-3.5 text-slate-600" />
+                                <span>Cetak Dokumen</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="my-2 flex items-center justify-start">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/20">
+                          <BarChart3 className="h-5 w-5 text-white" />
+                        </div>
+                      </div>
+
+                      <div>
+                        <p className="text-sm font-bold leading-tight">
+                          Kisi-Kisi
+                        </p>
+                        <p className="mt-1 text-[11px] text-white/80 tabular-nums">
+                          {kisiReadyCount}/{totalQuestions} Butir ({kisiPct}%)
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Folder 02: Indigo Slate -> Kartu Soal */}
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setActiveModule('kartu_soal')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') setActiveModule('kartu_soal');
+                      }}
+                      className="relative min-h-[176px] rounded-[22px] bg-[#524E92] p-4 text-white shadow-[0_14px_28px_-12px_rgba(82,78,146,0.65)] hover:brightness-[1.05] transition-all flex flex-col justify-between cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-[11px] font-bold text-white/85 tabular-nums">
+                          02
+                        </span>
+                        <div
+                          className="relative"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            aria-label="Menu cepat Kartu Soal"
+                            onClick={() =>
+                              setOpenCardMenu(
+                                openCardMenu === 'kartu_soal'
+                                  ? null
+                                  : 'kartu_soal'
+                              )
+                            }
+                            className="flex h-7 w-7 items-center justify-center rounded-lg text-white/80 hover:bg-white/15 cursor-pointer"
+                          >
+                            <MoreVertical className="h-3.5 w-3.5" />
+                          </button>
+                          {openCardMenu === 'kartu_soal' && (
+                            <div className="absolute right-0 top-8 z-40 w-44 rounded-2xl border border-slate-200 bg-white p-1.5 text-xs font-semibold text-[#2B313B] shadow-xl">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveModule('kartu_soal');
+                                  setOpenCardMenu(null);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 hover:bg-[#F6F7F9] text-left cursor-pointer"
+                              >
+                                <Layers className="h-3.5 w-3.5 text-[#524E92]" />
+                                <span>Buka Kartu Soal</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveModule('kartu_soal');
+                                  setOpenCardMenu(null);
+                                  setTimeout(() => window.print(), 120);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 hover:bg-[#F6F7F9] text-left cursor-pointer"
+                              >
+                                <Printer className="h-3.5 w-3.5 text-slate-600" />
+                                <span>Cetak Kartu</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="my-2 flex items-center justify-start">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/18">
+                          <Layers className="h-5 w-5 text-white" />
+                        </div>
+                      </div>
+
+                      <div>
+                        <p className="text-sm font-bold leading-tight">
+                          Kartu Soal
+                        </p>
+                        <p className="mt-1 text-[11px] text-white/80 tabular-nums">
+                          {countVisual} Visual · {kartuPct}%
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Folder 03: Dark Charcoal Geometric -> Kumpulan Soal */}
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setActiveModule('kumpulan_soal')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') setActiveModule('kumpulan_soal');
+                      }}
+                      className="relative col-span-2 sm:col-span-1 min-h-[176px] overflow-hidden rounded-[22px] bg-[#383F4A] p-4 text-white shadow-[0_14px_28px_-12px_rgba(56,63,74,0.65)] hover:brightness-[1.06] transition-all flex flex-col justify-between cursor-pointer"
+                    >
+                      {/* Geometric Coral & Amber Vector Art matching Halo Lab Card 3 */}
+                      <svg
+                        viewBox="0 0 180 120"
+                        className="pointer-events-none absolute -right-2 -top-2 h-28 w-36"
+                        aria-hidden="true"
+                      >
+                        <polygon points="0,0 78,0 42,68" fill="#F2B441" />
+                        <polygon points="78,0 180,0 180,82 42,68" fill="#E05D44" />
+                        <polygon
+                          points="115,62 180,45 180,120"
+                          fill="#525B67"
+                          fillOpacity="0.85"
+                        />
+                      </svg>
+
+                      <div className="relative z-10 flex items-center justify-between">
+                        <span className="font-mono text-[11px] font-bold text-white/90 tabular-nums">
+                          03
+                        </span>
+                        <div
+                          className="relative"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            aria-label="Menu cepat Kumpulan Soal"
+                            onClick={() =>
+                              setOpenCardMenu(
+                                openCardMenu === 'kumpulan_soal'
+                                  ? null
+                                  : 'kumpulan_soal'
+                              )
+                            }
+                            className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#383F4A]/50 text-white hover:bg-[#383F4A]/80 cursor-pointer"
+                          >
+                            <MoreVertical className="h-3.5 w-3.5" />
+                          </button>
+                          {openCardMenu === 'kumpulan_soal' && (
+                            <div className="absolute right-0 top-8 z-40 w-44 rounded-2xl border border-slate-200 bg-white p-1.5 text-xs font-semibold text-[#2B313B] shadow-xl">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveModule('kumpulan_soal');
+                                  setOpenCardMenu(null);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 hover:bg-[#F6F7F9] text-left cursor-pointer"
+                              >
+                                <FileText className="h-3.5 w-3.5 text-[#383F4A]" />
+                                <span>Buka Naskah A4</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void downloadKumpulanSoalHtmlA4(
+                                    project.metadata,
+                                    project.questions,
+                                    {
+                                      groupByType: true,
+                                      showAnswerKey: true,
+                                      showStudentHeader: true,
+                                      showTierLabel: true,
+                                    }
+                                  );
+                                  setOpenCardMenu(null);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 hover:bg-[#F6F7F9] text-left cursor-pointer"
+                              >
+                                <FileCode2 className="h-3.5 w-3.5 text-[#E05D44]" />
+                                <span>Unduh HTML A4</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveModule('kumpulan_soal');
+                                  setOpenCardMenu(null);
+                                  setTimeout(() => window.print(), 120);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 hover:bg-[#F6F7F9] text-left cursor-pointer"
+                              >
+                                <Printer className="h-3.5 w-3.5 text-slate-600" />
+                                <span>Cetak Naskah</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="relative z-10 mt-12">
+                        <p className="text-sm font-bold leading-tight">
+                          Kumpulan
+                          <br />
+                          Soal
+                        </p>
+                        <p className="mt-1 text-[11px] text-white/80 tabular-nums">
+                          {naskahPct}% · {totalBobot} Pt
+                        </p>
+                      </div>
+                    </div>
                   </div>
                 </div>
-              </div>
+
+                {/* Row 2: Lower 2-Column Analytical Cards ("Distribusi Soal" + "Daftar Bab & Perangkat") */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                  {/* Left Card: Donut Chart Card ("Storage" style) */}
+                  <div className="lg:col-span-5 rounded-[24px] border border-slate-200/70 bg-white p-5 sm:p-6 shadow-2xs flex flex-col justify-between">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display text-base font-bold text-[#2B313B]">
+                        Distribusi Soal
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDonutMode((m) => (m === 'types' ? 'tiers' : 'types'))
+                        }
+                        title="Ganti tampilan Jenis Soal vs Tingkatan"
+                        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-[#F6F7F9] px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-200/70 transition-colors cursor-pointer"
+                      >
+                        <span>
+                          {donutMode === 'types' ? 'Bentuk' : 'Tingkatan'}
+                        </span>
+                        <ChevronDown className="h-3 w-3" />
+                      </button>
+                    </div>
+
+                    {/* Centered SVG Donut Ring */}
+                    <div className="my-4 flex items-center justify-center">
+                      <div className="relative flex h-36 w-36 items-center justify-center">
+                        <svg
+                          viewBox="0 0 112 112"
+                          className="h-full w-full -rotate-90"
+                          aria-label="Grafik distribusi soal"
+                        >
+                          <circle
+                            cx="56"
+                            cy="56"
+                            r="44"
+                            fill="none"
+                            stroke="#EEF0F3"
+                            strokeWidth="18"
+                          />
+                          {donutSegments.map((seg) => (
+                            <circle
+                              key={seg.label}
+                              cx="56"
+                              cy="56"
+                              r="44"
+                              fill="none"
+                              stroke={seg.color}
+                              strokeWidth="18"
+                              strokeDasharray={seg.dashArray}
+                              strokeDashoffset={seg.dashOffset}
+                              className="transition-all duration-300"
+                            />
+                          ))}
+                        </svg>
+                        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                          <span className="font-display text-xl font-extrabold text-[#2B313B] tabular-nums leading-none">
+                            {totalBobot} Pt
+                          </span>
+                          <span className="mt-0.5 text-[10px] font-semibold text-slate-400 tabular-nums">
+                            {totalQuestions} Soal
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 2x2 Clean Legend Grid */}
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-slate-100 pt-3.5 text-xs">
+                      {donutSegments.map((seg) => (
+                        <div key={seg.label} className="flex items-start gap-2">
+                          <span
+                            style={{ backgroundColor: seg.color }}
+                            className="mt-1 h-2 w-2 shrink-0 rounded-full"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-semibold text-slate-700 truncate">
+                              {seg.label}
+                            </p>
+                            <p className="font-mono text-[11px] font-bold text-slate-400 tabular-nums">
+                              {seg.value} Butir
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Right Card: "Daftar Bab & Perangkat" ("Last File" style) */}
+                  <div className="lg:col-span-7 rounded-[24px] border border-slate-200/70 bg-white p-5 sm:p-6 shadow-2xs flex flex-col justify-between">
+                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                      <h3 className="font-display text-base font-bold text-[#2B313B]">
+                        Daftar Bab &amp; Perangkat
+                      </h3>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBabListFilter((f) =>
+                              f === 'bab' ? 'actions' : 'bab'
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-[#F6F7F9] px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-200/70 transition-colors cursor-pointer"
+                        >
+                          <span>
+                            {babListFilter === 'bab'
+                              ? `Bab (${babList.length})`
+                              : 'Ekspor Cepat'}
+                          </span>
+                          <ChevronDown className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {babListFilter === 'bab' ? (
+                      <div className="mt-2 divide-y divide-slate-100">
+                        {babList.slice(0, 4).map((bab, idx) => {
+                          const iconBg =
+                            FOLDER_ICON_COLORS[idx % FOLDER_ICON_COLORS.length];
+                          const tpCount = (bab.tujuanPembelajaranList || [])
+                            .length;
+                          return (
+                            <button
+                              key={bab.id}
+                              type="button"
+                              onClick={() => scrollToBabRow(bab.id)}
+                              className="flex w-full items-center justify-between gap-3 py-3 text-left hover:bg-[#F6F7F9]/80 px-2 -mx-2 rounded-xl transition-colors cursor-pointer"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <span
+                                  style={{ backgroundColor: iconBg }}
+                                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold text-white shadow-2xs"
+                                >
+                                  B{idx + 1}
+                                </span>
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-[#2B313B] truncate">
+                                    {bab.namaBab || `Bab ${idx + 1}`}
+                                  </p>
+                                  <p className="text-[11px] text-slate-400 truncate">
+                                    {bab.lingkupMateri || 'Lingkup materi aktif'}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-4 shrink-0">
+                                <span className="hidden sm:inline font-mono text-[11px] font-semibold text-slate-500 tabular-nums">
+                                  {tpCount} TP
+                                </span>
+                                <span className="font-mono text-xs font-bold text-[#2B313B] tabular-nums">
+                                  {bab.jumlahSoal} Soal
+                                </span>
+                                <ChevronRight className="h-4 w-4 text-slate-400" />
+                              </div>
+                            </button>
+                          );
+                        })}
+
+                        <div className="pt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <button
+                            type="button"
+                            onClick={handleAddNewBab}
+                            className="font-bold text-[#524E92] hover:underline cursor-pointer"
+                          >
+                            + Tambah Bab Baru
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveModule('kumpulan_soal')}
+                            className="font-bold text-[#2D5E4B] hover:underline cursor-pointer"
+                          >
+                            Lihat Naskah Lengkap A4 →
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void downloadKumpulanSoalHtmlA4(
+                              project.metadata,
+                              project.questions,
+                              {
+                                groupByType: true,
+                                showAnswerKey: true,
+                                showStudentHeader: true,
+                                showTierLabel: true,
+                              }
+                            )
+                          }
+                          className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-[#F6F7F9] px-3.5 py-3 text-xs font-bold text-[#2B313B] hover:bg-[#FCEEEB] transition-colors cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <FileCode2 className="h-4 w-4 text-[#E05D44]" />
+                            Unduh HTML A4
+                          </span>
+                          <ChevronRight className="h-4 w-4 text-slate-400" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveModule('kumpulan_soal');
+                            setTimeout(() => window.print(), 140);
+                          }}
+                          className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-[#F6F7F9] px-3.5 py-3 text-xs font-bold text-[#2B313B] hover:bg-[#EAF3EF] transition-colors cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <Printer className="h-4 w-4 text-[#524E92]" />
+                            Cetak Naskah F4/A4
+                          </span>
+                          <ChevronRight className="h-4 w-4 text-slate-400" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => downloadExamJson(project)}
+                          className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-[#F6F7F9] px-3.5 py-3 text-xs font-bold text-[#2B313B] hover:bg-[#EAF3EF] transition-colors cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <Download className="h-4 w-4 text-[#2D5E4B]" />
+                            Cadangkan JSON
+                          </span>
+                          <ChevronRight className="h-4 w-4 text-slate-400" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => jsonQuickInputRef.current?.click()}
+                          className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-[#F6F7F9] px-3.5 py-3 text-xs font-bold text-[#2B313B] hover:bg-[#524E92]/10 transition-colors cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <Upload className="h-4 w-4 text-[#524E92]" />
+                            Impor Paket JSON
+                          </span>
+                          <ChevronRight className="h-4 w-4 text-slate-400" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </section>
             )}
 
-            {/* Error Banner */}
-            {importError && (
-              <div
-                role="alert"
-                className="no-print rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-800"
-              >
-                {importError}
-              </div>
-            )}
-
-            {/* Main Interactive Workspaces */}
-            <main className="space-y-6 print:p-0">
+            {/* Active Module Workspace */}
+            <main ref={workspaceRef} className="space-y-6 print:p-0">
               {activeModule === 'data_soal' && (
                 <DataSoalView
                   metadata={project.metadata}
@@ -1420,6 +1882,93 @@ export default function App() {
           </div>
         </div>
       </div>
+
+      {/* Teacher Profile & Settings Modal */}
+      {profileModalOpen && (
+        <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-[#383F4A]/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm rounded-[24px] bg-white p-6 text-[#2B313B] border border-slate-200 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-5 w-5 text-[#7BAE99]" />
+                <h3 className="text-sm font-extrabold">Profil Penyusun Soal</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProfileModalOpen(false)}
+                aria-label="Tutup profil"
+                className="rounded-xl p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 flex flex-col items-center text-center">
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-tr from-[#7BAE99] to-[#524E92] text-white font-extrabold text-xl shadow-md">
+                AL
+              </div>
+              <h4 className="mt-3 text-sm font-extrabold text-[#2B313B]">
+                {project.metadata.penyusun}
+              </h4>
+              <p className="text-xs text-slate-500">
+                {project.metadata.namaSekolah}
+              </p>
+            </div>
+
+            <div className="mt-4 rounded-2xl bg-[#F6F7F9] p-3.5 text-xs space-y-2">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Mata Pelajaran</span>
+                <span className="font-bold text-[#2B313B] text-right">
+                  {project.metadata.mataPelajaran}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Kelas / Fase</span>
+                <span className="font-bold text-[#2B313B]">
+                  {project.metadata.kelas} · {project.metadata.fase}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Kurikulum</span>
+                <span className="font-bold text-[#2B313B]">
+                  {project.metadata.kurikulum}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Total Soal &amp; Bobot</span>
+                <span className="font-mono font-bold text-[#2D5E4B] tabular-nums">
+                  {totalQuestions} Soal · {totalBobot} Pt
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileModalOpen(false);
+                  setActiveModule('data_soal');
+                  window.setTimeout(() => {
+                    workspaceRef.current?.scrollIntoView({
+                      behavior: 'smooth',
+                      block: 'start',
+                    });
+                  }, 80);
+                }}
+                className="flex-1 min-h-[44px] rounded-2xl border border-slate-200 bg-white py-2 text-xs font-bold text-[#2B313B] hover:bg-[#F6F7F9] transition-colors cursor-pointer"
+              >
+                Sunting Profil
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfileModalOpen(false)}
+                className="flex-1 min-h-[44px] rounded-2xl bg-[#7BAE99] py-2 text-xs font-bold text-white hover:bg-[#6A9E89] transition-colors cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

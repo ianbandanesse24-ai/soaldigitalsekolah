@@ -1,28 +1,25 @@
 import React, { useRef, useState } from 'react';
 import {
-  Archive,
   BarChart3,
-  BookOpen,
-  Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   ClipboardList,
   Download,
   FileSpreadsheet,
   FileText,
-  HelpCircle,
+  FolderOpen,
   Layers,
+  LayoutDashboard,
   Plus,
   RotateCcw,
-  Settings,
   ShieldCheck,
-  Star,
+  SlidersHorizontal,
   Upload,
-  User,
+  UserCircle2,
   X,
 } from 'lucide-react';
 import { ActiveModule, ExamMetadata, QuestionItem } from '../types/exam';
-import { tierFromCognitiveLevel } from '../data/defaultExamData';
 
 interface SidebarNavProps {
   activeModule: ActiveModule;
@@ -35,7 +32,11 @@ interface SidebarNavProps {
   mobileOpen: boolean;
   onCloseMobile: () => void;
   onAddNewBab?: () => void;
+  onOpenProfile?: () => void;
+  onSelectBab?: (babId: string) => void;
 }
+
+const BAB_MARKER_COLORS = ['#7BAE99', '#F2B441', '#E05D44', '#524E92'];
 
 export const SidebarNav: React.FC<SidebarNavProps> = ({
   activeModule,
@@ -48,183 +49,229 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   mobileOpen,
   onCloseMobile,
   onAddNewBab,
+  onOpenProfile,
+  onSelectBab,
 }) => {
   const jsonInputRef = useRef<HTMLInputElement>(null);
-  const [foldersOpen, setFoldersOpen] = useState(true);
-  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [foldersExpanded, setFoldersExpanded] = useState(true);
+  const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
 
-  const countByTier = {
-    LOTS: questions.filter(
-      (q) => (q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif)) === 'LOTS'
-    ).length,
-    MOTS: questions.filter(
-      (q) => (q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif)) === 'MOTS'
-    ).length,
-    HOTS: questions.filter(
-      (q) => (q.tingkatanSoal || tierFromCognitiveLevel(q.levelKognitif)) === 'HOTS'
-    ).length,
-  };
+  const totalBobot =
+    Math.round(
+      questions.reduce((sum, q) => sum + (Number(q.bobot) || 0), 0) * 100
+    ) / 100;
+  const isBobot100 = totalBobot === 100;
+  const countVisual = questions.filter((q) =>
+    Boolean(q.gambarUrl || q.kodeSvg || q.butuhGambar)
+  ).length;
+  const filledStems = questions.filter(
+    (q) => Boolean(q.rumusanSoal?.trim()) && !q.isAutoDraft
+  ).length;
 
-  const navModules: {
+  const babList = metadata.babMateriList || [];
+
+  const navItems: {
     id: ActiveModule;
-    index: string;
     label: string;
-    tagColor: string;
+    shortLabel: string;
     icon: React.ComponentType<{ className?: string }>;
-    count: number;
   }[] = [
     {
       id: 'data_soal',
-      index: '01',
-      label: 'Data Soal & Bab',
-      tagColor: 'bg-[#7BAE99]',
-      icon: ClipboardList,
-      count: (metadata.babMateriList || []).length,
+      label: 'Data Soal',
+      shortLabel: 'Data Soal',
+      icon: LayoutDashboard,
     },
     {
       id: 'kisi_kisi',
-      index: '02',
       label: 'Kisi-Kisi Soal',
-      tagColor: 'bg-[#524E92]',
-      icon: FileSpreadsheet,
-      count: questions.length,
+      shortLabel: 'Kisi-Kisi',
+      icon: BarChart3,
     },
     {
       id: 'kartu_soal',
-      index: '03',
       label: 'Kartu Soal',
-      tagColor: 'bg-[#E05D44]',
+      shortLabel: 'Kartu',
       icon: Layers,
-      count: questions.filter((q) => q.butuhGambar || q.kodeSvg).length,
     },
     {
       id: 'kumpulan_soal',
-      index: '04',
-      label: 'Kumpulan Soal & Cetak',
-      tagColor: 'bg-[#38BDF8]',
+      label: 'Kumpulan Soal',
+      shortLabel: 'Naskah',
       icon: FileText,
-      count: questions.length,
     },
   ];
 
-  const sidebarContent = (
-    <div className="flex h-full flex-col justify-between bg-[#383F4A] text-slate-200 select-none">
-      <div className="p-5 overflow-y-auto">
-        {/* Halo Lab Style Brand Lockup */}
-        <div className="flex items-center justify-between pb-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center">
-              <svg className="h-7 w-7 text-white" viewBox="0 0 28 28" fill="none">
-                <circle cx="10" cy="14" r="7" fill="currentColor" fillOpacity="0.85" />
-                <circle cx="18" cy="14" r="7" fill="currentColor" />
-              </svg>
-            </div>
-            <div className="leading-none">
-              <span className="text-base font-extrabold tracking-tight text-white">
-                gig share
-              </span>
-              <span className="block text-[10px] tracking-wider text-slate-400 font-medium uppercase mt-0.5">
-                Naskah Uji SMA
-              </span>
-            </div>
-          </div>
+  const handleSelectAndClose = (id: ActiveModule) => {
+    onSelectModule(id);
+    onCloseMobile();
+    setMobileToolsOpen(false);
+  };
+
+  const initials = (metadata.penyusun || 'AL')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('') || 'AL';
+
+  const renderSidebarBody = (isMobileDrawer = false) => (
+    <div className="flex h-full flex-col justify-between">
+      <div className="space-y-6">
+        {/* Top Brand Lockup matching Halo Lab "gig share" */}
+        <div className="flex items-center justify-between px-1">
+          <button
+            type="button"
+            onClick={() => handleSelectAndClose('data_soal')}
+            className="flex items-center gap-2.5 text-left group cursor-pointer"
+          >
+            <svg
+              viewBox="0 0 34 24"
+              className="h-5 w-7 shrink-0 text-white"
+              aria-hidden="true"
+            >
+              <circle cx="10" cy="12" r="8" fill="#ffffff" />
+              <path
+                d="M20 4.5 A8 8 0 0 1 20 19.5 Z"
+                fill="#ffffff"
+                fillOpacity="0.9"
+              />
+            </svg>
+            <span className="font-display text-[15px] font-bold tracking-tight text-white">
+              naskah soal
+            </span>
+          </button>
+
+          {isMobileDrawer && (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="Tutup menu navigasi"
+              className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 text-white hover:bg-white/25 transition-colors cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Centered Profile Avatar with Dot Grid Accent */}
+        <div className="relative flex flex-col items-center text-center pt-1 pb-1">
+          {/* Subtle decorative dot grid like reference */}
+          <svg
+            viewBox="0 0 44 36"
+            className="pointer-events-none absolute right-5 top-0 h-9 w-11 text-white/15"
+            aria-hidden="true"
+          >
+            {[0, 1, 2, 3].map((r) =>
+              [0, 1, 2, 3, 4].map((c) => (
+                <circle
+                  key={`${r}_${c}`}
+                  cx={4 + c * 9}
+                  cy={4 + r * 9}
+                  r="1.3"
+                  fill="currentColor"
+                />
+              ))
+            )}
+          </svg>
 
           <button
             type="button"
-            onClick={onCloseMobile}
-            aria-label="Tutup menu navigasi"
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-700 hover:text-white lg:hidden transition-colors"
+            onClick={() => {
+              onOpenProfile?.();
+              onCloseMobile();
+            }}
+            title="Lihat & sunting profil penyusun"
+            className="relative flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-[#7BAE99] to-[#524E92] text-sm font-extrabold text-white ring-2 ring-white/25 shadow-md hover:scale-105 transition-transform cursor-pointer"
           >
-            <X className="h-5 w-5" />
+            {initials}
+            <span className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#383F4A] text-[9px] font-bold text-[#7BAE99] ring-2 ring-[#525B67]">
+              ✓
+            </span>
           </button>
+
+          <p className="mt-2.5 text-xs font-semibold text-white line-clamp-1 max-w-[190px]">
+            {metadata.penyusun}
+          </p>
+          <p className="mt-0.5 text-[11px] text-white/60 truncate max-w-[190px]">
+            {metadata.mataPelajaran} · {metadata.fase}
+          </p>
         </div>
 
-        {/* User Profile Card (Halo Lab Style: Circular Avatar + Name + Dot Matrix) */}
-        <div
-          onClick={() => setProfileModalOpen(true)}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => e.key === 'Enter' && setProfileModalOpen(true)}
-          className="group relative flex flex-col items-center justify-center rounded-2xl bg-slate-800/40 p-4 border border-slate-700/50 hover:bg-slate-800/70 hover:border-slate-600 transition-all cursor-pointer shadow-inner mb-6"
-        >
-          {/* Subtle dot matrix pattern in background */}
-          <div className="absolute top-2 right-2 grid grid-cols-3 gap-1 opacity-20 group-hover:opacity-40 transition-opacity">
-            <span className="h-1 w-1 rounded-full bg-white" />
-            <span className="h-1 w-1 rounded-full bg-white" />
-            <span className="h-1 w-1 rounded-full bg-white" />
-            <span className="h-1 w-1 rounded-full bg-white" />
-            <span className="h-1 w-1 rounded-full bg-white" />
-            <span className="h-1 w-1 rounded-full bg-white" />
-          </div>
-
-          <div className="relative">
-            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-tr from-amber-500 via-orange-400 to-amber-200 text-slate-900 font-bold text-lg shadow-md ring-2 ring-slate-600 group-hover:ring-amber-400 transition-all">
-              AL
-            </div>
-            <span
-              className="absolute bottom-0 right-0 h-4 w-4 rounded-full bg-emerald-500 ring-2 ring-[#383F4A]"
-              title="Status: Online & Terhubung"
-            />
-          </div>
-
-          <div className="mt-3 text-center w-full px-1">
-            <h4 className="text-xs font-bold text-white truncate group-hover:text-amber-300 transition-colors">
-              Aspian La Ode Madimu
-            </h4>
-            <p className="mt-0.5 text-[11px] text-slate-400 truncate">
-              Admin Master · Guru SMA
-            </p>
-          </div>
-        </div>
-
-        {/* Navigation Section */}
-        <div className="space-y-4">
-          {/* Modul Soal Folders Group */}
-          <div>
-            <div
-              onClick={() => setFoldersOpen((v) => !v)}
-              className="flex items-center justify-between text-xs font-bold tracking-wide uppercase text-slate-400 px-2 py-1.5 cursor-pointer hover:text-white transition-colors"
-            >
-              <div className="flex items-center gap-2">
-                <BookOpen className="h-3.5 w-3.5" />
-                <span>Modul Soal</span>
-              </div>
-              <ChevronDown
-                className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                  foldersOpen ? 'rotate-0' : '-rotate-90'
+        {/* Primary Navigation Links */}
+        <nav aria-label="Menu perangkat soal" className="space-y-1">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeModule === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleSelectAndClose(item.id)}
+                aria-current={isActive ? 'page' : undefined}
+                className={`flex min-h-[40px] w-full items-center gap-3 rounded-xl px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                  isActive
+                    ? 'bg-[#383F4A] text-white shadow-xs'
+                    : 'text-white/75 hover:bg-white/10 hover:text-white'
                 }`}
-              />
-            </div>
+              >
+                <Icon
+                  className={`h-4 w-4 shrink-0 ${
+                    isActive ? 'text-[#7BAE99]' : 'text-white/65'
+                  }`}
+                />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
 
-            {foldersOpen && (
-              <div className="mt-1.5 space-y-1 pl-1">
-                {navModules.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activeModule === item.id;
+          {/* Collapsible Bab & Materi Tree matching Halo Lab "Folders" */}
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={() => setFoldersExpanded((v) => !v)}
+              className="flex min-h-[36px] w-full items-center justify-between rounded-xl px-3 py-1.5 text-xs font-semibold text-white/85 hover:bg-white/10 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3">
+                <FolderOpen className="h-4 w-4 text-white/65 shrink-0" />
+                <span>Bab Materi ({babList.length})</span>
+              </span>
+              {foldersExpanded ? (
+                <ChevronDown className="h-3.5 w-3.5 text-white/55" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5 text-white/55" />
+              )}
+            </button>
+
+            {foldersExpanded && (
+              <div className="mt-1 space-y-0.5 pl-4">
+                {babList.slice(0, 5).map((bab, idx) => {
+                  const dotColor =
+                    BAB_MARKER_COLORS[idx % BAB_MARKER_COLORS.length];
                   return (
                     <button
-                      key={item.id}
+                      key={bab.id}
                       type="button"
                       onClick={() => {
-                        onSelectModule(item.id);
+                        onSelectModule('data_soal');
+                        onSelectBab?.(bab.id);
                         onCloseMobile();
                       }}
-                      className={`group flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition-all ${
-                        isActive
-                          ? 'bg-slate-700/80 text-white shadow-sm ring-1 ring-slate-600'
-                          : 'text-slate-300 hover:bg-slate-700/40 hover:text-white'
-                      }`}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-medium text-white/70 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="flex items-center gap-2.5 min-w-0">
                         <span
-                          className={`h-2 w-2 rounded-full shrink-0 ${item.tagColor}`}
+                          style={{ backgroundColor: dotColor }}
+                          className="h-2 w-2 shrink-0 rounded-[2px]"
                         />
-                        <Icon className="h-3.5 w-3.5 text-slate-400 group-hover:text-white shrink-0" />
-                        <span className="truncate">{item.label}</span>
-                      </div>
-                      <span className="font-mono text-[10px] text-slate-400 bg-slate-800/60 px-1.5 py-0.5 rounded">
-                        {item.count}
+                        <span className="truncate">
+                          {bab.namaBab || `Bab ${idx + 1}`}
+                        </span>
+                      </span>
+                      <span className="font-mono text-[10px] text-white/50 tabular-nums shrink-0">
+                        {bab.jumlahSoal}
                       </span>
                     </button>
                   );
@@ -233,172 +280,334 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
             )}
           </div>
 
-          {/* Quick Stats / Summary Section */}
-          <div className="rounded-2xl bg-slate-800/35 border border-slate-700/40 p-3 text-xs space-y-2">
-            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300">
-              <span className="truncate">{metadata.mataPelajaran}</span>
-              <span className="font-mono text-emerald-400 font-bold shrink-0">
-                {questions.length} Butir
+          <div className="pt-1 space-y-0.5">
+            <button
+              type="button"
+              onClick={() => setStatusModalOpen(true)}
+              className="flex min-h-[38px] w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium text-white/75 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3">
+                <ShieldCheck className="h-4 w-4 text-white/65 shrink-0" />
+                <span>Kelengkapan</span>
               </span>
-            </div>
+              <span
+                className={`font-mono text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded ${
+                  isBobot100
+                    ? 'bg-[#7BAE99]/25 text-[#A4D1BE]'
+                    : 'bg-[#E05D44]/30 text-[#FFD0C7]'
+                }`}
+              >
+                {totalBobot} Pt
+              </span>
+            </button>
 
-            <div className="flex items-center justify-between text-[10px] text-slate-400">
-              <span>{metadata.kelas}</span>
-              <span>{metadata.fase}</span>
-              <span>{metadata.kurikulum}</span>
-            </div>
-
-            {/* Cognitive Distribution Bar */}
-            <div className="space-y-1 pt-1 border-t border-slate-700/40">
-              <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-slate-700/80">
-                <div
-                  style={{
-                    width: `${(countByTier.LOTS / (questions.length || 1)) * 100}%`,
-                  }}
-                  className="bg-[#7BAE99] transition-all"
-                  title={`LOTS: ${countByTier.LOTS} soal`}
-                />
-                <div
-                  style={{
-                    width: `${(countByTier.MOTS / (questions.length || 1)) * 100}%`,
-                  }}
-                  className="bg-[#EAB308] transition-all"
-                  title={`MOTS: ${countByTier.MOTS} soal`}
-                />
-                <div
-                  style={{
-                    width: `${(countByTier.HOTS / (questions.length || 1)) * 100}%`,
-                  }}
-                  className="bg-[#E05D44] transition-all"
-                  title={`HOTS: ${countByTier.HOTS} soal`}
-                />
-              </div>
-              <div className="flex justify-between text-[9px] font-mono text-slate-400">
-                <span className="text-[#7BAE99]">L:{countByTier.LOTS}</span>
-                <span className="text-yellow-400">M:{countByTier.MOTS}</span>
-                <span className="text-rose-400">H:{countByTier.HOTS}</span>
-              </div>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onOpenProfile?.();
+                onCloseMobile();
+              }}
+              className="flex min-h-[38px] w-full items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium text-white/75 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+            >
+              <UserCircle2 className="h-4 w-4 text-white/65 shrink-0" />
+              <span>Profil &amp; Pengaturan</span>
+            </button>
           </div>
-        </div>
+        </nav>
       </div>
 
-      {/* Bottom Area: Dashed "Add files / Simpan / Import" Card matching Halo Lab */}
-      <div className="p-4 border-t border-slate-700/40 space-y-2">
-        <input
-          ref={jsonInputRef}
-          type="file"
-          accept=".json"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) onImportJson(file);
-            e.target.value = '';
-          }}
-        />
+      {/* Bottom Dashed Quick Action Card matching Halo Lab "Add files +" */}
+      <div className="mt-6 space-y-2.5">
+        <div className="rounded-2xl border border-dashed border-white/30 bg-white/8 p-4 text-center">
+          <p className="text-xs font-semibold text-white">Kelola Paket Soal</p>
+          <p className="mt-0.5 text-[10px] text-white/60">
+            Impor JSON atau tambah Bab baru
+          </p>
 
-        {/* Dashed Add Files Card */}
-        <div
-          onClick={() => jsonInputRef.current?.click()}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => e.key === 'Enter' && jsonInputRef.current?.click()}
-          className="group flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-600/70 bg-slate-800/30 p-3.5 hover:border-slate-400 hover:bg-slate-800/60 transition-all cursor-pointer text-center"
-        >
-          <span className="text-xs font-bold text-white group-hover:text-amber-300 transition-colors">
-            Impor / Buka File
-          </span>
-          <span className="text-[10px] text-slate-400 mt-0.5">
-            JSON Paket Soal
-          </span>
-
-          <div className="mt-2.5 flex h-7 w-7 items-center justify-center rounded-full bg-slate-700 text-white group-hover:bg-[#7BAE99] group-hover:text-slate-900 transition-all shadow-sm">
-            <Plus className="h-4 w-4" />
+          <div className="mt-3 flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => jsonInputRef.current?.click()}
+              title="Impor file JSON paket soal"
+              aria-label="Impor paket JSON"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#525B67] shadow-md hover:scale-105 transition-transform cursor-pointer"
+            >
+              <Plus className="h-4 w-4 stroke-[2.5]" />
+            </button>
+            {onAddNewBab && (
+              <button
+                type="button"
+                onClick={() => {
+                  onAddNewBab();
+                  onCloseMobile();
+                }}
+                title="Tambah Bab materi baru"
+                className="rounded-xl bg-white/15 px-3 py-2 text-[11px] font-semibold text-white hover:bg-white/25 transition-colors cursor-pointer"
+              >
+                + Bab
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Quick Backup & Reset buttons */}
-        <div className="flex items-center gap-1.5 pt-1">
+        <div className="flex items-center justify-between gap-1.5 px-1">
           <button
             type="button"
-            onClick={onExportJson}
-            className="flex-1 flex items-center justify-center gap-1 rounded-xl bg-slate-800/60 hover:bg-slate-700 py-1.5 px-2 text-[10px] font-semibold text-slate-300 hover:text-white transition-colors"
+            onClick={() => {
+              onExportJson();
+              onCloseMobile();
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium text-white/70 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
           >
-            <Download className="h-3 w-3 text-sky-400" />
-            <span>Cadangkan</span>
+            <Download className="h-3.5 w-3.5" />
+            <span>Ekspor JSON</span>
           </button>
           <button
             type="button"
             onClick={() => setResetConfirmOpen(true)}
-            className="flex items-center justify-center gap-1 rounded-xl bg-slate-800/60 hover:bg-rose-950/40 hover:text-rose-300 py-1.5 px-2 text-[10px] font-semibold text-slate-400 transition-colors"
-            title="Muat ulang data contoh"
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium text-white/65 hover:bg-[#E05D44]/25 hover:text-white transition-colors cursor-pointer"
           >
-            <RotateCcw className="h-3 w-3" />
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Reset</span>
           </button>
         </div>
       </div>
+    </div>
+  );
 
-      {/* Modal Profile / Admin Info */}
-      {profileModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-sm rounded-3xl bg-[#383F4A] p-6 text-white border border-slate-600 shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-600">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-5 w-5 text-amber-400" />
-                <h3 className="text-sm font-bold">Profil Penulis & Admin</h3>
-              </div>
+  return (
+    <>
+      <input
+        ref={jsonInputRef}
+        type="file"
+        accept=".json"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) onImportJson(file);
+          e.target.value = '';
+        }}
+      />
+
+      {/* Desktop Left Slate Sidebar (lg+) */}
+      <aside
+        aria-label="Navigasi utama aplikasi"
+        className="no-print hidden lg:flex flex-col w-[240px] shrink-0 bg-[#525B67] px-5 py-6 text-white select-none"
+      >
+        {renderSidebarBody(false)}
+      </aside>
+
+      {/* Mobile & Tablet Fixed Bottom Tab Bar (< lg) */}
+      <nav
+        aria-label="Navigasi bawah seluler"
+        className="no-print fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-5 items-center bg-[#525B67] border-t border-white/10 px-1 text-white shadow-[0_-8px_28px_-10px_rgba(30,41,59,0.4)] lg:hidden"
+      >
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const isActive = activeModule === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => handleSelectAndClose(item.id)}
+              className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-all cursor-pointer"
+            >
+              <span
+                className={`flex h-8 w-10 items-center justify-center rounded-xl transition-all ${
+                  isActive
+                    ? 'bg-[#383F4A] text-[#7BAE99] shadow-xs'
+                    : 'text-white/80'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+              </span>
+              <span
+                className={`text-[10px] leading-none tracking-tight ${
+                  isActive
+                    ? 'font-bold text-white'
+                    : 'font-medium text-white/75'
+                }`}
+              >
+                {item.shortLabel}
+              </span>
+            </button>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={() => setMobileToolsOpen(true)}
+          className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-white/80 hover:text-white transition-all cursor-pointer"
+        >
+          <span className="flex h-8 w-10 items-center justify-center rounded-xl">
+            <SlidersHorizontal className="h-4 w-4" />
+          </span>
+          <span className="text-[10px] leading-none font-medium text-white/80">
+            Berkas
+          </span>
+        </button>
+      </nav>
+
+      {/* Mobile Slide-Out Drawer */}
+      {mobileOpen && (
+        <div className="no-print fixed inset-0 z-50 flex lg:hidden">
+          <div
+            className="fixed inset-0 bg-[#383F4A]/55 backdrop-blur-xs"
+            onClick={onCloseMobile}
+            aria-hidden="true"
+          />
+          <div className="relative z-10 w-72 max-w-[85vw] bg-[#525B67] px-5 py-6 text-white shadow-2xl overflow-y-auto">
+            {renderSidebarBody(true)}
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Bottom Sheet for Quick File & Bab Tools */}
+      {mobileToolsOpen && (
+        <div className="no-print fixed inset-0 z-50 flex items-end lg:hidden">
+          <div
+            className="fixed inset-0 bg-[#383F4A]/55 backdrop-blur-xs"
+            onClick={() => setMobileToolsOpen(false)}
+          />
+          <div className="relative z-10 w-full rounded-t-[28px] bg-white p-5 pb-8 shadow-2xl space-y-3">
+            <div className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-slate-300" />
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <h3 className="text-sm font-extrabold text-[#2B313B]">
+                Berkas &amp; Alat Paket Soal
+              </h3>
               <button
                 type="button"
-                onClick={() => setProfileModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:text-white"
+                onClick={() => setMobileToolsOpen(false)}
+                aria-label="Tutup lembar alat"
+                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="mt-4 flex flex-col items-center text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-amber-400 text-slate-900 font-bold text-xl ring-4 ring-amber-300/30">
-                AL
+            <div className="grid grid-cols-1 gap-2">
+              {onAddNewBab && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAddNewBab();
+                    setMobileToolsOpen(false);
+                  }}
+                  className="flex min-h-[44px] items-center gap-3 rounded-2xl bg-[#F6F7F9] px-4 py-2.5 text-xs font-bold text-[#2B313B] hover:bg-[#EAF3EF] cursor-pointer"
+                >
+                  <ClipboardList className="h-4 w-4 text-[#524E92]" />
+                  <span>Tambah Bab Materi Baru</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  jsonInputRef.current?.click();
+                  setMobileToolsOpen(false);
+                }}
+                className="flex min-h-[44px] items-center gap-3 rounded-2xl bg-[#F6F7F9] px-4 py-2.5 text-xs font-bold text-[#2B313B] hover:bg-[#EAF3EF] cursor-pointer"
+              >
+                <Upload className="h-4 w-4 text-[#524E92]" />
+                <span>Impor Berkas JSON Paket Soal</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onExportJson();
+                  setMobileToolsOpen(false);
+                }}
+                className="flex min-h-[44px] items-center gap-3 rounded-2xl bg-[#F6F7F9] px-4 py-2.5 text-xs font-bold text-[#2B313B] hover:bg-[#EAF3EF] cursor-pointer"
+              >
+                <FileSpreadsheet className="h-4 w-4 text-[#2D5E4B]" />
+                <span>Cadangkan Paket ke File JSON</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileToolsOpen(false);
+                  setStatusModalOpen(true);
+                }}
+                className="flex min-h-[44px] items-center gap-3 rounded-2xl bg-[#F6F7F9] px-4 py-2.5 text-xs font-bold text-[#2B313B] hover:bg-[#EAF3EF] cursor-pointer"
+              >
+                <ShieldCheck className="h-4 w-4 text-[#7BAE99]" />
+                <span>Cek Kelengkapan ({totalBobot} Pt)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileToolsOpen(false);
+                  setResetConfirmOpen(true);
+                }}
+                className="flex min-h-[44px] items-center gap-3 rounded-2xl bg-[#FCEEEB] px-4 py-2.5 text-xs font-bold text-[#A63823] cursor-pointer"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span>Muat Ulang Data Contoh Default</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Completeness Status Modal */}
+      {statusModalOpen && (
+        <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-[#383F4A]/55 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm rounded-[24px] bg-white p-6 text-[#2B313B] border border-slate-200 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-5 w-5 text-[#7BAE99]" />
+                <h3 className="text-sm font-extrabold">Kelengkapan Paket Soal</h3>
               </div>
-              <h4 className="mt-2.5 font-bold text-white text-sm">
-                Aspian La Ode Madimu, S.Pd .Gr
-              </h4>
-              <p className="text-xs text-slate-400">
-                Guru Mata Pelajaran & Admin Master Soal
-              </p>
+              <button
+                type="button"
+                onClick={() => setStatusModalOpen(false)}
+                aria-label="Tutup status kelengkapan"
+                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
 
-            <div className="mt-4 rounded-xl bg-slate-800/60 p-3 text-xs space-y-1.5 border border-slate-700">
-              <div className="flex justify-between text-slate-400">
-                <span>Sekolah:</span>
-                <span className="font-semibold text-white">
-                  {metadata.namaSekolah}
-                </span>
+            <div className="mt-4 space-y-2.5 text-xs">
+              <div className="flex items-start gap-2.5 rounded-2xl bg-[#F6F7F9] p-3">
+                <CheckCircle2
+                  className={`h-4 w-4 shrink-0 mt-0.5 ${
+                    isBobot100 ? 'text-[#2D5E4B]' : 'text-[#E05D44]'
+                  }`}
+                />
+                <div>
+                  <p className="font-bold text-[#2B313B]">Total Bobot Soal</p>
+                  <p className="text-[11px] text-slate-600 tabular-nums">
+                    {totalBobot} / 100 poin ({isBobot100 ? 'Tepat 100' : 'Menyesuaikan'})
+                  </p>
+                </div>
               </div>
-              <div className="flex justify-between text-slate-400">
-                <span>Kurikulum:</span>
-                <span className="font-semibold text-white">
-                  {metadata.kurikulum}
-                </span>
+
+              <div className="flex items-start gap-2.5 rounded-2xl bg-[#F6F7F9] p-3">
+                <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-[#7BAE99]" />
+                <div>
+                  <p className="font-bold text-[#2B313B]">Kesiapan Butir &amp; TP</p>
+                  <p className="text-[11px] text-slate-600 tabular-nums">
+                    {filledStems > 0 ? filledStems : questions.length} dari{' '}
+                    {questions.length} butir terisi
+                  </p>
+                </div>
               </div>
-              <div className="flex justify-between text-slate-400">
-                <span>Total Butir Soal:</span>
-                <span className="font-semibold text-white">
-                  {questions.length} Soal
-                </span>
-              </div>
-              <div className="flex justify-between text-slate-400">
-                <span>Regulasi CP:</span>
-                <span className="font-semibold text-white">
-                  BSKAP 046 / BKPDM 020
-                </span>
+
+              <div className="flex items-start gap-2.5 rounded-2xl bg-[#F6F7F9] p-3">
+                <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-[#524E92]" />
+                <div>
+                  <p className="font-bold text-[#2B313B]">Visual &amp; Grafik</p>
+                  <p className="text-[11px] text-slate-600 tabular-nums">
+                    {countVisual} soal memiliki visual/grafik siap cetak
+                  </p>
+                </div>
               </div>
             </div>
 
             <button
               type="button"
-              onClick={() => setProfileModalOpen(false)}
-              className="mt-5 w-full rounded-xl bg-[#7BAE99] py-2 text-xs font-bold text-slate-900 hover:bg-[#6FA08C] transition-colors"
+              onClick={() => setStatusModalOpen(false)}
+              className="mt-5 w-full min-h-[44px] rounded-2xl bg-[#7BAE99] py-2 text-xs font-bold text-white hover:bg-[#6A9E89] transition-colors cursor-pointer"
             >
               Tutup
             </button>
@@ -406,23 +615,21 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         </div>
       )}
 
-      {/* Modal Konfirmasi Reset Default */}
+      {/* Confirmation Modal Reset Default */}
       {resetConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-sm rounded-3xl bg-[#383F4A] p-6 text-white border border-slate-600 shadow-2xl">
-            <h3 className="text-sm font-bold text-rose-300">
+        <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-[#383F4A]/55 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm rounded-[24px] bg-white p-6 text-[#2B313B] border border-slate-200 shadow-2xl">
+            <h3 className="text-base font-extrabold text-[#2B313B]">
               Muat Ulang Data Contoh?
             </h3>
-            <p className="mt-2 text-xs text-slate-300">
-              Tindakan ini akan mengembalikan data soal, bab, dan kisi-kisi ke
-              kondisi awal (default). Pastikan Anda telah mencadangkan data jika
-              diperlukan.
+            <p className="mt-2 text-xs leading-relaxed text-slate-600">
+              Tindakan ini akan mengembalikan daftar soal, bab, dan kisi-kisi ke kondisi awal. Pastikan Anda telah mencadangkan file JSON jika perlu.
             </p>
-            <div className="mt-5 flex gap-2">
+            <div className="mt-5 flex gap-2.5">
               <button
                 type="button"
                 onClick={() => setResetConfirmOpen(false)}
-                className="flex-1 rounded-xl bg-slate-700 py-2 text-xs font-semibold text-white hover:bg-slate-600"
+                className="flex-1 min-h-[44px] rounded-2xl bg-[#F6F7F9] py-2 text-xs font-bold text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer"
               >
                 Batal
               </button>
@@ -432,34 +639,11 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                   onResetDefault();
                   setResetConfirmOpen(false);
                 }}
-                className="flex-1 rounded-xl bg-[#E05D44] py-2 text-xs font-bold text-white hover:bg-[#c94c34] transition-colors"
+                className="flex-1 min-h-[44px] rounded-2xl bg-[#E05D44] py-2 text-xs font-bold text-white hover:bg-[#C74B34] transition-colors cursor-pointer"
               >
                 Ya, Muat Ulang
               </button>
             </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-
-  return (
-    <>
-      {/* Desktop Sidebar (Integrated smoothly in the Halo Lab rounded shell) */}
-      <aside className="no-print hidden lg:block w-64 shrink-0 rounded-l-[32px] overflow-hidden bg-[#383F4A] shadow-md z-10">
-        <div className="h-full">{sidebarContent}</div>
-      </aside>
-
-      {/* Mobile Drawer */}
-      {mobileOpen && (
-        <div className="no-print fixed inset-0 z-50 flex lg:hidden">
-          <div
-            className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs"
-            onClick={onCloseMobile}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 w-72 max-w-[85vw] bg-[#383F4A] shadow-2xl">
-            {sidebarContent}
           </div>
         </div>
       )}

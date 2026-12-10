@@ -25,8 +25,8 @@ import {
   resolveTpForQuestionInBab,
   syncIndikatorDenganBentukSoal,
 } from '../utils/autoFillAcuan';
-import { isEnglishSubject } from '../utils/englishBlueprints';
 import { applyVisualAdaptationToQuestion } from '../utils/visualHelpers';
+import { deduplicateQuestionList } from '../utils/questionDeduplication';
 
 export const DAFTAR_MATA_PELAJARAN: string[] = SMA_SUBJECT_CATALOG.map(
   (s) => s.name
@@ -741,50 +741,12 @@ export function syncQuestionsWithBabAndTypes(
     return updatedQ;
   });
 
-  // Pastikan tidak ada butir soal yang sama atau double (rumusanSoal unik 100%)
-  const seenStems = new Set<string>();
-  return initialGenerated.map((q, qIdx) => {
-    let stem = (q.rumusanSoal || '').trim();
-    if (!seenStems.has(stem)) {
-      seenStems.add(stem);
-      return q;
-    }
-
-    let adjustedQ = q;
-    let attempts = 0;
-    let altOffset = qIdx * 11 + 7;
-    while (seenStems.has(stem) && attempts < 24) {
-      attempts++;
-      altOffset += 13;
-      const matchedBab = babList.find((b) => b.id === q.babId || b.namaBab === q.namaBab);
-      const tp = !q.manualFields?.tujuanPembelajaran
-        ? resolveTpForQuestionInBab(q, matchedBab, altOffset, effectiveMeta)
-        : q.tujuanPembelajaran || '';
-      adjustedQ = generateSmartDraftContentForQuestion(
-        q,
-        effectiveMeta,
-        tp,
-        true,
-        true,
-        altOffset
-      );
-      stem = (adjustedQ.rumusanSoal || '').trim();
-    }
-
-    // Jika masih kembar juga, tambahkan penanda variasi unik pada stem agar mutlak berbeda
-    if (seenStems.has(stem)) {
-      stem = isEnglishSubject(effectiveMeta.mataPelajaran)
-        ? `${stem} (Variant ${q.nomor}.${qIdx + 1})`
-        : `${stem} (Kasus ${q.nomor}.${qIdx + 1})`;
-      adjustedQ = {
-        ...adjustedQ,
-        rumusanSoal: stem,
-      };
-    }
-
-    seenStems.add(stem);
-    return adjustedQ;
-  });
+  // Pastikan tidak ada butir soal yang sama atau serupa dalam satu paket ujian
+  return deduplicateQuestionList(
+    initialGenerated,
+    effectiveMeta,
+    generateSmartDraftContentForQuestion
+  );
 }
 
 const INITIAL_CP_ANALYSIS = analyzeCpForSubjectAndPhase('Matematika', 'Fase E');

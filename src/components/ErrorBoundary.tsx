@@ -48,14 +48,14 @@ export class ErrorBoundary extends React.Component<
     }
 
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#D6DADE] p-6 text-slate-900">
-        <div className="w-full max-w-md rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xl space-y-4">
+      <div className="flex min-h-screen items-center justify-center bg-[#D6DADE] p-6 text-[#2B313B]">
+        <div className="w-full max-w-md rounded-[28px] border border-slate-200/80 bg-white p-6 shadow-xl space-y-4">
           <div className="flex items-start gap-3.5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#E05D44]/15 text-[#E05D44]">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FCEEEB] text-[#E05D44]">
               <AlertTriangle className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-base font-extrabold text-slate-900">
+              <h1 className="text-base font-extrabold text-[#2B313B]">
                 Terjadi Gangguan Tampilan Aplikasi
               </h1>
               <p className="mt-1 text-xs leading-relaxed text-slate-600">
@@ -69,7 +69,7 @@ export class ErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={this.handleResetAndReload}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-[#F6F7F9] transition-colors"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-[#F6F7F9] transition-colors cursor-pointer"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Pulihkan Default
@@ -77,7 +77,7 @@ export class ErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={this.handleReload}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#7BAE99] px-4 py-2 text-xs font-bold text-white hover:bg-[#6FA08C] transition-colors shadow-xs"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl bg-[#7BAE99] px-4 py-2 text-xs font-bold text-white hover:bg-[#6A9E89] transition-colors shadow-xs cursor-pointer"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               Muat Ulang Halaman

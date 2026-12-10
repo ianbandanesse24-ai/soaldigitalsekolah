@@ -42,6 +42,7 @@ import {
   applyVisualAdaptationToQuestion,
   indicatorRequiresImage,
 } from '../utils/visualHelpers';
+import { makeQuestionUniqueAgainstOthers } from '../utils/questionDeduplication';
 import {
   downloadKisiKisiExcel,
   downloadKisiKisiPdf,
@@ -207,13 +208,20 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
           indikator: Boolean(syncedInd?.trim()),
         },
       };
-      return generateSmartDraftContentForQuestion(
+      const draft = generateSmartDraftContentForQuestion(
         prepared,
         metadata,
         tp,
         true,
         true,
         Math.max(0, prepared.nomor - 1)
+      );
+      return makeQuestionUniqueAgainstOthers(
+        draft,
+        questions.filter((item) => item.id !== id),
+        metadata,
+        generateSmartDraftContentForQuestion,
+        Math.max(1, prepared.nomor * 17)
       );
     });
     onUpdateQuestions(updated);
@@ -313,7 +321,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
                 type="button"
                 onClick={() => regenerateFromIndikator(q.id)}
                 title="Buat atau perbarui butir soal dan gambar agar mengikuti petunjuk indikator ini"
-                className="inline-flex items-center gap-1 rounded-lg border border-[#524E92]/30 bg-[#524E92]/10 px-2 py-0.5 text-[10px] font-bold text-[#524E92] hover:bg-[#524E92]/20 transition-colors"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#524E92]/30 bg-[#524E92]/10 px-2 py-0.5 text-[10px] font-bold text-[#524E92] hover:bg-[#524E92]/20 transition-colors cursor-pointer"
               >
                 <Sparkles className="h-2.5 w-2.5" />
                 Sesuaikan Soal
@@ -322,8 +330,8 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
                 <span
                   className={`inline-flex items-center rounded-lg px-2 py-0.5 text-[10px] font-bold ${
                     hasVisualReady
-                      ? 'bg-[#7BAE99]/15 text-[#3D6E59] border border-[#7BAE99]/30'
-                      : 'bg-[#E05D44]/15 text-[#B4402A] border border-[#E05D44]/30'
+                      ? 'bg-[#EAF3EF] text-[#2D5E4B] border border-[#7BAE99]/40'
+                      : 'bg-[#FCEEEB] text-[#A63823] border border-[#E05D44]/35'
                   }`}
                 >
                   {hasVisualReady ? '✓ Gambar sinkron' : 'Butuh gambar'}
@@ -441,7 +449,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
                   kunciPg: e.target.value as 'A' | 'B' | 'C' | 'D' | 'E',
                 })
               }
-              className="rounded-lg border border-transparent bg-transparent px-1.5 py-1 font-mono text-xs font-semibold text-[#3D6E59] hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:appearance-none print:border-none print:p-0"
+              className="rounded-lg border border-transparent bg-transparent px-1.5 py-1 font-mono text-xs font-semibold text-[#2D5E4B] hover:border-slate-300 focus:border-[#524E92] focus:bg-white focus:outline-none print:appearance-none print:border-none print:p-0"
             >
               {keys.map((k) => (
                 <option key={k} value={k}>
@@ -635,11 +643,11 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
       />
 
       {/* Dokumen Tabel Kisi-Kisi */}
-      <section className="rounded-3xl border border-slate-200/80 bg-white p-5 sm:p-7 shadow-xs print:rounded-none print:border-none print:p-0 print:shadow-none">
+      <section className="rounded-[24px] border border-slate-200/70 bg-white p-5 sm:p-7 shadow-xs print:rounded-none print:border-none print:p-0 print:shadow-none">
         <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 mb-5">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base font-extrabold tracking-tight text-slate-900">
+              <h2 className="text-base font-extrabold tracking-tight text-[#2B313B]">
                 Tabel Kisi-Kisi Penulisan Soal
               </h2>
               <span className="text-xs text-slate-400">·</span>
@@ -656,9 +664,9 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             <button
               type="button"
               onClick={() => setShowMathBar((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-all whitespace-nowrap ${
+              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border px-3.5 py-2 text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                 showMathBar
-                  ? 'border-[#524E92] bg-[#524E92] text-white shadow-xs'
+                  ? 'border-[#383F4A] bg-[#383F4A] text-white shadow-xs'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-[#F6F7F9]'
               }`}
             >
@@ -669,7 +677,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
               type="button"
               disabled={isExportingPdf}
               onClick={handleExportPdf}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E05D44]/30 bg-[#E05D44]/10 px-3.5 py-2 text-xs font-bold text-[#B4402A] hover:bg-[#E05D44]/20 disabled:opacity-60 whitespace-nowrap transition-all"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#E05D44]/35 bg-[#FCEEEB] px-3.5 py-2 text-xs font-bold text-[#A63823] hover:bg-[#FADFD9] disabled:opacity-60 whitespace-nowrap transition-all cursor-pointer"
             >
               <FileDown className="h-3.5 w-3.5" />
               {isExportingPdf ? 'Menyiapkan PDF...' : 'Download PDF'}
@@ -677,7 +685,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             <button
               type="button"
               onClick={handleExportWord}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#524E92]/30 bg-[#524E92]/10 px-3.5 py-2 text-xs font-bold text-[#524E92] hover:bg-[#524E92]/20 whitespace-nowrap transition-all"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#524E92]/30 bg-[#524E92]/10 px-3.5 py-2 text-xs font-bold text-[#524E92] hover:bg-[#524E92]/20 whitespace-nowrap transition-all cursor-pointer"
             >
               <FileText className="h-3.5 w-3.5" />
               Download Word
@@ -685,7 +693,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             <button
               type="button"
               onClick={() => downloadKisiKisiExcel(metadata, questions, columns)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#7BAE99]/40 bg-[#7BAE99]/15 px-3.5 py-2 text-xs font-bold text-[#3D6E59] hover:bg-[#7BAE99]/25 whitespace-nowrap transition-all"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-[#7BAE99]/40 bg-[#EAF3EF] px-3.5 py-2 text-xs font-bold text-[#2D5E4B] hover:bg-[#D5E8E0] whitespace-nowrap transition-all cursor-pointer"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
               Download Excel
@@ -693,7 +701,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#7BAE99] hover:bg-[#6FA08C] px-4 py-2 text-xs font-bold text-white shadow-xs whitespace-nowrap transition-all"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl bg-[#7BAE99] hover:bg-[#6A9E89] px-4 py-2 text-xs font-bold text-white shadow-xs whitespace-nowrap transition-all cursor-pointer"
             >
               <Printer className="h-3.5 w-3.5" />
               Cetak
@@ -704,7 +712,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
         {exportError && (
           <p
             role="alert"
-            className="no-print mb-4 rounded-2xl border border-[#E05D44]/30 bg-[#E05D44]/10 px-4 py-2.5 text-xs font-bold text-[#B4402A]"
+            className="no-print mb-4 rounded-2xl border border-[#E05D44]/35 bg-[#FCEEEB] px-4 py-2.5 text-xs font-bold text-[#A63823]"
           >
             {exportError}
           </p>
@@ -723,7 +731,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
 
         {/* Kop Kisi-Kisi */}
         <div className="mb-5 text-center">
-          <h3 className="text-base font-extrabold tracking-tight text-slate-900 uppercase">
+          <h3 className="text-base font-extrabold tracking-tight text-[#2B313B] uppercase print:text-slate-900">
             Kisi-Kisi Penulisan Soal
           </h3>
           <p className="text-sm font-medium text-slate-700">
@@ -780,7 +788,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
         <div className="overflow-x-auto rounded-2xl border border-slate-200/80 print:rounded-none print:border-slate-400">
           <table className="min-w-full border-collapse text-xs">
             <thead>
-              <tr className="bg-[#F6F7F9] text-slate-900 print:bg-slate-100">
+              <tr className="bg-[#F6F7F9] text-[#2B313B] print:bg-slate-100 print:text-slate-900">
                 {columns.map((col) => (
                   <th
                     key={col.id}
@@ -806,7 +814,7 @@ export const KisiKisiView: React.FC<KisiKisiViewProps> = ({
                 questions.map((q) => (
                   <tr
                     key={q.id}
-                    className="bg-white hover:bg-[#F6F7F9]/60 align-top print-break-inside-avoid transition-colors"
+                    className="bg-white hover:bg-[#F6F7F9]/70 align-top print-break-inside-avoid transition-colors"
                   >
                     {columns.map((col) => (
                       <td

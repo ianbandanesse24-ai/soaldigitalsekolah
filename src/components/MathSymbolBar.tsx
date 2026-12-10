@@ -27,7 +27,7 @@ export const MathSymbolBar: React.FC<MathSymbolBarProps> = ({
           <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#524E92] text-white shadow-xs">
             <Calculator className="h-4 w-4" />
           </div>
-          <span className="text-xs font-extrabold text-slate-900">
+          <span className="text-xs font-extrabold text-[#2B313B]">
             Sisip Simbol, Angka Khusus &amp; Rumus Berhitung
           </span>
           {activeFieldLabel && (
@@ -80,7 +80,7 @@ export const MathSymbolBar: React.FC<MathSymbolBarProps> = ({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => onInsertSymbol(item.value)}
             title={item.title}
-            className={`rounded-xl border border-slate-200/80 bg-white font-mono text-slate-900 hover:border-[#524E92] hover:bg-[#524E92]/10 hover:text-[#524E92] active:scale-[0.98] transition-all cursor-pointer ${
+            className={`rounded-xl border border-slate-200/80 bg-white font-mono text-[#2B313B] hover:border-[#524E92] hover:bg-[#524E92]/10 hover:text-[#433F7A] active:scale-[0.98] transition-all cursor-pointer ${
               currentCategory.id === 'rumus'
                 ? 'px-2.5 py-1 text-xs'
                 : compact

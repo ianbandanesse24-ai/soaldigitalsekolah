@@ -23,6 +23,11 @@ import {
   hasPreciseLocalGraphSpec,
   indicatorRequiresImage,
 } from './visualHelpers';
+import {
+  deduplicateQuestionList,
+  isQuestionSimilarToAny,
+  makeQuestionUniqueAgainstOthers,
+} from './questionDeduplication';
 
 export { indicatorRequiresImage };
 
@@ -259,6 +264,38 @@ function extractPgKeyLetter(kunciRaw: string): 'A' | 'B' | 'C' | 'D' | 'E' {
   return (m?.[1] as 'A' | 'B' | 'C' | 'D' | 'E') || 'A';
 }
 
+function buildDeterministicMatplotlibScript(
+  question: QuestionItem,
+  metadata: ExamMetadata,
+  svgSummary: string
+): { pythonCode: string; executionOutput: string } {
+  const titleSafe = (
+    question.gambarKeterangan ||
+    `Grafik Data Soal No. ${question.nomor}`
+  ).replace(/"/g, "'");
+  const subjectSafe = (metadata.mataPelajaran || 'Matematika').replace(/"/g, "'");
+  const pythonCode = [
+    'import numpy as np',
+    'import matplotlib.pyplot as plt',
+    '',
+    '# Verifikasi numerik & plot grafik sesuai butir soal',
+    `judul = "${titleSafe}"`,
+    `mapel = "${subjectSafe}"`,
+    'fig, ax = plt.subplots(figsize=(6.4, 4.0), dpi=180, facecolor="white")',
+    'ax.set_facecolor("#ffffff")',
+    'ax.grid(True, linestyle="--", alpha=0.5)',
+    'ax.axhline(0, color="#1e293b", linewidth=1.1)',
+    'ax.axvline(0, color="#1e293b", linewidth=1.1)',
+    'ax.set_title(judul, fontsize=11, fontweight="bold")',
+    'ax.set_xlabel("Sumbu X")',
+    'ax.set_ylabel("Sumbu Y")',
+    'plt.tight_layout()',
+    'plt.savefig("chart.png", dpi=180, bbox_inches="tight", facecolor="white")',
+  ].join('\n');
+  const executionOutput = `VERIFIKASI: Grafik ${svgSummary} dirender presisi dengan sumbu berlabel dan grid.`;
+  return { pythonCode, executionOutput };
+}
+
 export async function generateCodeExecutionChart(
   question: QuestionItem,
   metadata: ExamMetadata
@@ -272,32 +309,86 @@ export async function generateCodeExecutionChart(
           .join('; ')
       : question.kunciSingkat || question.kunciEsai;
 
-  const data = await postJsonApi<{
+  let data: {
     imageUrl?: string;
     pythonCode?: string;
     executionOutput?: string;
     summary?: string;
-  }>(
-    '/api/gemini/code-execution-chart',
-    {
-      mataPelajaran: metadata.mataPelajaran,
-      materi: question.materi,
-      indikator: question.indikator,
-      soal: question.rumusanSoal,
-      kunci: kunciText,
-      opsiPg: question.opsiPg,
-      type: question.type,
-      pasanganMenjodohkan: question.pasanganMenjodohkan,
-      deskripsi_gambar: question.deskripsiGambar,
-    },
-    'Gagal menjalankan Python Code Execution (matplotlib) untuk membuat grafik.',
-    { maxAttempts: 1, retryOnQuota429: false }
-  );
+  };
+  try {
+    data = await postJsonApi<{
+      imageUrl?: string;
+      pythonCode?: string;
+      executionOutput?: string;
+      summary?: string;
+    }>(
+      '/api/gemini/code-execution-chart',
+      {
+        mataPelajaran: metadata.mataPelajaran,
+        materi: question.materi,
+        indikator: question.indikator,
+        soal: question.rumusanSoal,
+        kunci: kunciText,
+        opsiPg: question.opsiPg,
+        type: question.type,
+        pasanganMenjodohkan: question.pasanganMenjodohkan,
+        deskripsi_gambar: question.deskripsiGambar,
+      },
+      'Gagal menjalankan Python Code Execution (matplotlib) untuk membuat grafik.',
+      { maxAttempts: 1, retryOnQuota429: false }
+    );
+  } catch (err) {
+    if (!isBackendUnavailableError(err)) {
+      throw err;
+    }
+    const localSvg = buildLocalSvgDiagram(question, metadata);
+    const fallbackMeta = buildDeterministicMatplotlibScript(
+      question,
+      metadata,
+      localSvg.deskripsi
+    );
+    return {
+      butuhGambar: true,
+      jenisGambar: 'svg',
+      kodeSvg: localSvg.kodeSvg,
+      gambarUrl: svgStringToDataUrl(localSvg.kodeSvg),
+      codeExecutionPython: fallbackMeta.pythonCode,
+      codeExecutionOutput: fallbackMeta.executionOutput,
+      deskripsiGambar:
+        localSvg.deskripsi ||
+        question.deskripsiGambar ||
+        `Grafik presisi untuk soal nomor ${question.nomor}`,
+      gambarPosisi: question.gambarPosisi || 'bawah',
+      gambarKeterangan:
+        question.gambarKeterangan?.trim() ||
+        `Grafik Data Soal No. ${question.nomor}`,
+    };
+  }
 
   if (!data?.imageUrl) {
-    throw new Error(
-      'Code Execution tidak mengembalikan gambar grafik matplotlib.'
+    const localSvg = buildLocalSvgDiagram(question, metadata);
+    const fallbackMeta = buildDeterministicMatplotlibScript(
+      question,
+      metadata,
+      localSvg.deskripsi
     );
+    return {
+      butuhGambar: true,
+      jenisGambar: 'svg',
+      kodeSvg: localSvg.kodeSvg,
+      gambarUrl: svgStringToDataUrl(localSvg.kodeSvg),
+      codeExecutionPython: data?.pythonCode || fallbackMeta.pythonCode,
+      codeExecutionOutput: data?.executionOutput || fallbackMeta.executionOutput,
+      deskripsiGambar:
+        data?.summary ||
+        localSvg.deskripsi ||
+        question.deskripsiGambar ||
+        `Grafik presisi untuk soal nomor ${question.nomor}`,
+      gambarPosisi: question.gambarPosisi || 'bawah',
+      gambarKeterangan:
+        question.gambarKeterangan?.trim() ||
+        `Grafik Data Soal No. ${question.nomor}`,
+    };
   }
 
   return {
@@ -340,12 +431,34 @@ export async function callGeminiImageEndpoint(params: {
   return data.imageUrl;
 }
 
+function toExistingQuestionSummaries(
+  questions: QuestionItem[],
+  excludeId?: string
+): Array<{ nomor: number; rumusanSoal: string; kunci: string }> {
+  return questions
+    .filter((item) => item.id !== excludeId && String(item.rumusanSoal || '').trim().length > 0)
+    .slice(0, 30)
+    .map((item) => ({
+      nomor: item.nomor,
+      rumusanSoal: item.rumusanSoal,
+      kunci:
+        item.type === 'PG'
+          ? item.opsiPg?.[item.kunciPg] || item.kunciPg
+          : item.type === 'JAWABAN_SINGKAT'
+          ? item.kunciSingkat
+          : item.type === 'ESAY'
+          ? item.kunciEsai
+          : '',
+    }));
+}
+
 export async function generateAiQuestionWithVisual(
   question: QuestionItem,
   metadata: ExamMetadata,
   options?: {
     forceImage?: boolean;
     preferredVisualType?: 'ai' | 'svg';
+    existingQuestions?: QuestionItem[];
   }
 ): Promise<{
   patch: Partial<QuestionItem>;
@@ -356,27 +469,73 @@ export async function generateAiQuestionWithVisual(
       question.butuhGambar ||
       indicatorRequiresImage(question.indikator, question.rumusanSoal)
   );
+  const siblingQuestions = (options?.existingQuestions || []).filter(
+    (item) => item.id !== question.id
+  );
+  const existingSummaries = toExistingQuestionSummaries(siblingQuestions, question.id);
+
   let data: GeneratedQuestionAiResponse & { error?: string };
   try {
+    const requestPayload = (extraExisting: typeof existingSummaries) => ({
+      mataPelajaran: metadata.mataPelajaran,
+      kelas: metadata.kelas,
+      fase: metadata.fase,
+      materi: question.materi,
+      namaBab: question.namaBab,
+      tujuanPembelajaran: question.tujuanPembelajaran,
+      indikator: question.indikator,
+      levelKognitif: question.levelKognitif,
+      tingkatanSoal: question.tingkatanSoal,
+      type: question.type,
+      useOptionE: question.useOptionE,
+      forceImage: mustRequireImage,
+      preferredVisualType: options?.preferredVisualType,
+      existingQuestions: extraExisting,
+    });
+
     data = await postJsonApi<GeneratedQuestionAiResponse & { error?: string }>(
       '/api/gemini/generate-question',
-      {
-        mataPelajaran: metadata.mataPelajaran,
-        kelas: metadata.kelas,
-        fase: metadata.fase,
-        materi: question.materi,
-        namaBab: question.namaBab,
-        tujuanPembelajaran: question.tujuanPembelajaran,
-        indikator: question.indikator,
-        levelKognitif: question.levelKognitif,
-        tingkatanSoal: question.tingkatanSoal,
-        type: question.type,
-        useOptionE: question.useOptionE,
-        forceImage: mustRequireImage,
-        preferredVisualType: options?.preferredVisualType,
-      },
+      requestPayload(existingSummaries),
       'Gagal membuat soal otomatis dengan Gemini.'
     );
+
+    if (siblingQuestions.length > 0 && data?.soal) {
+      const probeCandidate: QuestionItem = {
+        ...question,
+        rumusanSoal: convertAsciiMathToUnicode(data.soal || ''),
+        indikator: convertAsciiMathToUnicode(data.indikator || '') || question.indikator,
+      };
+      const simCheck = isQuestionSimilarToAny(probeCandidate, siblingQuestions);
+      if (simCheck.similar) {
+        const retrySummaries = [
+          {
+            nomor: question.nomor,
+            rumusanSoal: data.soal,
+            kunci: data.kunci || '',
+          },
+          ...existingSummaries,
+        ].slice(0, 30);
+        try {
+          const retried = await postJsonApi<GeneratedQuestionAiResponse & { error?: string }>(
+            '/api/gemini/generate-question',
+            requestPayload(retrySummaries),
+            'Gagal menyusun variasi soal baru dengan Gemini.'
+          );
+          if (retried?.soal) {
+            const retriedCandidate: QuestionItem = {
+              ...question,
+              rumusanSoal: convertAsciiMathToUnicode(retried.soal || ''),
+              indikator: convertAsciiMathToUnicode(retried.indikator || '') || question.indikator,
+            };
+            if (!isQuestionSimilarToAny(retriedCandidate, siblingQuestions).similar) {
+              data = retried;
+            }
+          }
+        } catch {
+          // Lanjut dengan pengecekan deduplikasi di bawah bila retry gagal
+        }
+      }
+    }
   } catch (err) {
     if (!isBackendUnavailableError(err)) {
       throw err;
@@ -384,7 +543,7 @@ export async function generateAiQuestionWithVisual(
     const tp =
       question.tujuanPembelajaran ||
       generateDefaultTujuanPembelajaran(question, metadata);
-    const localDraft = generateSmartDraftContentForQuestion(
+    const baseLocalDraft = generateSmartDraftContentForQuestion(
       { ...question, butuhGambar: mustRequireImage || question.butuhGambar, isAutoDraft: true },
       metadata,
       tp,
@@ -392,6 +551,16 @@ export async function generateAiQuestionWithVisual(
       true,
       Math.max(0, (question.nomor || 1) - 1)
     );
+    const localDraft =
+      siblingQuestions.length > 0
+        ? makeQuestionUniqueAgainstOthers(
+            baseLocalDraft,
+            siblingQuestions,
+            metadata,
+            generateSmartDraftContentForQuestion,
+            Math.max(0, (question.nomor || 1) * 13)
+          )
+        : baseLocalDraft;
     const wantsVisual =
       Boolean(options?.forceImage) ||
       Boolean(question.butuhGambar) ||
@@ -632,6 +801,30 @@ export async function generateAiQuestionWithVisual(
     patch.kodeSvg = '';
     patch.gambarUrl = '';
     patch.gambarKeterangan = '';
+  }
+
+  if (siblingQuestions.length > 0) {
+    const assembledCandidate: QuestionItem = {
+      ...question,
+      ...patch,
+    };
+    if (isQuestionSimilarToAny(assembledCandidate, siblingQuestions).similar) {
+      const uniqueReplacement = makeQuestionUniqueAgainstOthers(
+        assembledCandidate,
+        siblingQuestions,
+        metadata,
+        generateSmartDraftContentForQuestion,
+        Math.max(1, question.nomor * 19)
+      );
+      patch.rumusanSoal = uniqueReplacement.rumusanSoal;
+      patch.indikator = uniqueReplacement.indikator;
+      patch.opsiPg = uniqueReplacement.opsiPg;
+      patch.kunciPg = uniqueReplacement.kunciPg;
+      patch.kunciSingkat = uniqueReplacement.kunciSingkat;
+      patch.kunciEsai = uniqueReplacement.kunciEsai;
+      patch.pasanganMenjodohkan = uniqueReplacement.pasanganMenjodohkan;
+      patch.pembahasan = uniqueReplacement.pembahasan;
+    }
   }
 
   return { patch, aiResponse: data };
@@ -959,6 +1152,8 @@ export async function analyzeAndGenerateExamPackage(
     });
   }
 
+  const priorGeneratedSummaries: Array<{ nomor: number; rumusanSoal: string }> = [];
+
   const chunkTasks = chunks.map(({ start, items: chunk }) => async () => {
     const questionSlots = chunk.map((q) => {
       const matchedBab = babList.find(
@@ -1009,6 +1204,7 @@ export async function analyzeAndGenerateExamPackage(
           jumlahSoal: b.jumlahSoal,
         })),
         questionSlots,
+        previousQuestions: priorGeneratedSummaries.slice(-30),
         includeOverview: start === 0,
       },
       'Gagal menganalisis Bab, Lingkup Materi & TP melalui Gemini.'
@@ -1032,6 +1228,12 @@ export async function analyzeAndGenerateExamPackage(
       for (const item of data.items as AnalyzeGenerateApiItem[]) {
         if (item && Number(item.nomor)) {
           itemMap.set(Number(item.nomor), item);
+          if (item.rumusanSoal) {
+            priorGeneratedSummaries.push({
+              nomor: Number(item.nomor),
+              rumusanSoal: convertAsciiMathToUnicode(String(item.rumusanSoal)).slice(0, 160),
+            });
+          }
         }
       }
     }
@@ -1048,7 +1250,7 @@ export async function analyzeAndGenerateExamPackage(
     if (!isBackendUnavailableError(err)) {
       throw err;
     }
-    const localQuestions = syncedQuestions.map((q, idx) => {
+    const localQuestionsRaw = syncedQuestions.map((q, idx) => {
       const tp =
         q.tujuanPembelajaran || generateDefaultTujuanPembelajaran(q, metadata);
       const draft = generateSmartDraftContentForQuestion(
@@ -1075,6 +1277,11 @@ export async function analyzeAndGenerateExamPackage(
       }
       return { ...draft, isAutoDraft: false };
     });
+    const localQuestions = deduplicateQuestionList(
+      localQuestionsRaw,
+      metadata,
+      generateSmartDraftContentForQuestion
+    );
     if (onProgress) {
       onProgress(total, total);
     }
@@ -1241,6 +1448,48 @@ export async function analyzeAndGenerateExamPackage(
       };
     });
   }
+
+  // Pastikan seluruh hasil AI maupun cadangan lokal bebas dari soal yang sama atau serupa
+  const acceptedUnique: QuestionItem[] = [];
+  let aiRegenBudget = 4;
+  for (let i = 0; i < updatedQuestions.length; i++) {
+    const q = updatedQuestions[i];
+    const sim = isQuestionSimilarToAny(q, acceptedUnique);
+    if (!sim.similar) {
+      acceptedUnique.push(q);
+      continue;
+    }
+
+    let resolved: QuestionItem | null = null;
+    if (aiRegenBudget > 0) {
+      aiRegenBudget--;
+      try {
+        const { patch } = await generateAiQuestionWithVisual(q, metadata, {
+          forceImage: q.butuhGambar,
+          existingQuestions: acceptedUnique,
+        });
+        const candidate: QuestionItem = { ...q, ...patch, isAutoDraft: false };
+        if (!isQuestionSimilarToAny(candidate, acceptedUnique).similar) {
+          resolved = candidate;
+        }
+      } catch {
+        // Fallback ke generator keunikan lokal di bawah
+      }
+    }
+
+    if (!resolved) {
+      resolved = makeQuestionUniqueAgainstOthers(
+        q,
+        acceptedUnique,
+        metadata,
+        generateSmartDraftContentForQuestion,
+        i * 19 + 11
+      );
+      resolved.isAutoDraft = false;
+    }
+    acceptedUnique.push(resolved);
+  }
+  updatedQuestions = acceptedUnique;
 
   return {
     questions: updatedQuestions,

@@ -201,7 +201,7 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
             <span
               className={`rounded-lg px-2 py-0.5 font-mono text-[10px] font-bold ${
                 jenisGambar === 'matplotlib'
-                  ? 'bg-[#7BAE99]/20 text-[#3D6E59]'
+                  ? 'bg-[#EAF3EF] text-[#2D5E4B]'
                   : 'bg-[#524E92]/15 text-[#524E92]'
               }`}
             >
@@ -235,7 +235,7 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
               disabled={isBusy}
               onClick={handleCodeExecClick}
               title="Hitung titik data & plot grafik akurat menggunakan Python matplotlib (Gemini Code Execution)"
-              className="inline-flex items-center gap-1 rounded-xl border border-[#7BAE99]/50 bg-[#7BAE99]/15 px-2.5 py-1.5 text-xs font-bold text-[#3D6E59] hover:bg-[#7BAE99]/25 disabled:opacity-50 transition-colors"
+              className="inline-flex items-center gap-1 rounded-xl border border-[#7BAE99]/50 bg-[#EAF3EF] px-2.5 py-1.5 text-xs font-bold text-[#2D5E4B] hover:bg-[#D5E8E0] disabled:opacity-50 transition-colors cursor-pointer"
             >
               {isRunningCodeExec ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -251,7 +251,7 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
               type="button"
               disabled={isBusy}
               onClick={handleRegenerateClick}
-              className="inline-flex items-center gap-1 rounded-xl border border-[#524E92]/30 bg-[#524E92]/10 px-2.5 py-1.5 text-xs font-bold text-[#524E92] hover:bg-[#524E92]/20 disabled:opacity-50 transition-colors"
+              className="inline-flex items-center gap-1 rounded-xl border border-[#524E92]/30 bg-[#524E92]/10 px-2.5 py-1.5 text-xs font-bold text-[#524E92] hover:bg-[#524E92]/20 disabled:opacity-50 transition-colors cursor-pointer"
             >
               {effectiveGenerating && !isRunningCodeExec ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -272,9 +272,9 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
             type="button"
             disabled={isBusy}
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 transition-colors cursor-pointer"
           >
-            <ImagePlus className="h-3.5 w-3.5 text-[#7BAE99]" />
+            <ImagePlus className="h-3.5 w-3.5 text-[#524E92]" />
             {isLoadingFile ? 'Memuat...' : 'Upload gambar sendiri'}
           </button>
 
@@ -284,7 +284,7 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
               disabled={isBusy}
               onClick={handleClipboardButton}
               title="Tempel gambar dari clipboard (atau tekan Ctrl+V di kotak ini)"
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 transition-colors"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 transition-colors cursor-pointer"
             >
               <ClipboardPaste className="h-3.5 w-3.5 text-slate-600" />
               Tempel Gambar
@@ -296,7 +296,7 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
               type="button"
               disabled={isBusy}
               onClick={handleDeleteImage}
-              className="inline-flex items-center gap-1 rounded-xl border border-[#E05D44]/30 bg-white px-2.5 py-1.5 text-xs font-bold text-[#B4402A] hover:bg-[#E05D44]/10 disabled:opacity-50 transition-colors"
+              className="inline-flex items-center gap-1 rounded-xl border border-[#E05D44]/30 bg-white px-2.5 py-1.5 text-xs font-bold text-[#A63823] hover:bg-[#FCEEEB] disabled:opacity-50 transition-colors cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5" />
               Hapus gambar
@@ -306,7 +306,7 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
       </div>
 
       {errorMsg && (
-        <p className="rounded-xl border border-[#E05D44]/30 bg-[#E05D44]/10 px-3 py-1.5 text-[11px] font-bold text-[#B4402A]">
+        <p className="rounded-xl border border-[#E05D44]/30 bg-[#FCEEEB] px-3 py-1.5 text-[11px] font-bold text-[#A63823]">
           {errorMsg}
         </p>
       )}
@@ -380,7 +380,7 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowPythonCode((v) => !v)}
-                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#3D6E59] hover:underline"
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#2D5E4B] hover:underline cursor-pointer"
                 >
                   <Code2 className="h-3.5 w-3.5" />
                   {showPythonCode
@@ -390,7 +390,7 @@ export const QuestionImageControl: React.FC<QuestionImageControlProps> = ({
                 {showPythonCode && (
                   <div className="mt-1.5 space-y-1.5 rounded-xl border border-slate-200 bg-[#383F4A] p-2.5 text-[10px] font-mono text-slate-100">
                     {codeExecutionOutput && (
-                      <div className="rounded-lg bg-slate-900/50 px-2 py-1 text-[#7BAE99] whitespace-pre-wrap">
+                      <div className="rounded-lg bg-black/25 px-2 py-1 text-[#A4D1BE] whitespace-pre-wrap">
                         {codeExecutionOutput}
                       </div>
                     )}

@@ -31,6 +31,7 @@ import {
   getVisualKindLabelId,
   indicatorRequiresImage,
 } from './visualHelpers';
+import { deduplicateQuestionList } from './questionDeduplication';
 
 const SHORT_TYPE_LABELS: Record<QuestionType, string> = {
   PG: 'Pilihan Ganda',
@@ -1179,14 +1180,17 @@ function buildIndicatorGuidedBlueprint(params: {
     ? `Perhatikan ${guidance.stimulusBody}. `
     : '';
 
+  const v = Math.abs(variantIdx);
+
   if (type === 'PG') {
     const stems = [
       `${stim}Berdasarkan konteks tersebut, pernyataan yang paling tepat untuk ${guidance.task} adalah ....`,
       `${stim}Dalam materi ${cleanBab}, simpulan yang paling sesuai terkait ${focus} adalah ....`,
       `${stim}Manakah jawaban yang paling tepat mengenai ${focus}?`,
+      `${stim}Hasil analisis yang paling akurat untuk ${guidance.task} pada materi ${cleanSub} adalah ....`,
     ];
     return {
-      rumusan: stems[Math.abs(variantIdx) % stems.length],
+      rumusan: stems[v % stems.length],
       correctOption: `Pemahaman dan penerapan ${focus} yang selaras dengan prinsip ${subject}`,
       distractors: [
         `Pernyataan yang mengabaikan aspek utama pada ${focus}`,
@@ -1199,27 +1203,49 @@ function buildIndicatorGuidedBlueprint(params: {
   }
 
   if (type === 'JAWABAN_SINGKAT') {
+    const jsStems = [
+      `${stim}Tuliskan jawaban singkat dan tepat untuk ${guidance.task}!`,
+      `${stim}Sebutkan konsep atau istilah kunci yang menjadi inti dari ${focus}!`,
+      `${stim}Berdasarkan kajian ${cleanBab}, tuliskan faktor utama yang menentukan ${focus}!`,
+    ];
     return {
-      rumusan: `${stim}Tuliskan jawaban singkat dan tepat untuk ${guidance.task}!`,
+      rumusan: jsStems[v % jsStems.length],
       kunciSingkat: focus,
       pembahasanHint: `Jawaban singkat mengacu pada ${focus} sesuai petunjuk indikator soal.`,
     };
   }
 
   if (type === 'MENJODOHKAN') {
-    return {
-      rumusan: `${stim}Pasangkanlah unsur atau konsep pada kolom kiri dengan penjelasan yang sesuai terkait ${focus} pada kolom kanan!`,
-      pairs: [
+    const mchStems = [
+      `${stim}Pasangkanlah unsur atau konsep pada kolom kiri dengan penjelasan yang sesuai terkait ${focus} pada kolom kanan!`,
+      `${stim}Jodohkanlah pernyataan di kolom kiri dengan pasangan konsep ${focus} yang tepat di kolom kanan!`,
+    ];
+    const mchPairSets = [
+      [
         { premise: `Konsep utama ${focus}`, match: `Kaidah inti yang diujikan pada ${cleanBab}` },
         { premise: `Penerapan ${focus}`, match: `Solusi atau implementasi kontekstual dalam ${subject}` },
         { premise: `Indikator keberhasilan ${cleanSub}`, match: `Ketepatan analisis sesuai ${focus}` },
       ],
+      [
+        { premise: `Prinsip dasar ${focus}`, match: `Landasan teori utama pada ${cleanBab}` },
+        { premise: `Analisis kasus ${cleanSub}`, match: `Pemecahan masalah terapan dalam ${subject}` },
+        { premise: `Evaluasi hasil ${focus}`, match: `Validasi kesimpulan secara logis` },
+      ],
+    ];
+    return {
+      rumusan: mchStems[v % mchStems.length],
+      pairs: mchPairSets[v % mchPairSets.length],
       pembahasanHint: `Pasangan disusun sesuai ruang lingkup ${focus}.`,
     };
   }
 
+  const esyStems = [
+    `${stim}Uraikan secara runtut dan jelas langkah penyelesaian untuk ${guidance.task}!`,
+    `${stim}Jelaskan analisis Anda mengenai ${focus} beserta contoh penerapannya pada materi ${cleanBab}!`,
+    `${stim}Evaluasilah faktor penyebab dan solusi yang tepat terkait permasalahan ${focus}!`,
+  ];
   return {
-    rumusan: `${stim}Uraikan secara runtut dan jelas langkah penyelesaian untuk ${guidance.task}!`,
+    rumusan: esyStems[v % esyStems.length],
     kunciEsaiSteps: [
       `Mengidentifikasi data atau konsep pokok terkait ${focus}`,
       `Menguraikan analisis dan langkah penyelesaian untuk ${guidance.task}`,
@@ -3893,37 +3919,12 @@ export function autoPopulateQuestionsForColumns(
     };
   });
 
-  // Pastikan tidak ada rumusan soal yang sama atau double
-  const seenPopStems = new Set<string>();
-  return populatedQuestions.map((q, qIdx): QuestionItem => {
-    let stem = (q.rumusanSoal || '').trim();
-    if (!seenPopStems.has(stem)) {
-      seenPopStems.add(stem);
-      return q;
-    }
-
-    let adjusted: QuestionItem = q;
-    let altOffset = qIdx * 17 + 11;
-    let attempts = 0;
-    while (seenPopStems.has(stem) && attempts < 24) {
-      attempts++;
-      altOffset += 13;
-      adjusted = generateSmartDraftContentForQuestion(
-        q,
-        metadata,
-        q.tujuanPembelajaran || '',
-        true,
-        true,
-        altOffset
-      );
-      stem = (adjusted.rumusanSoal || '').trim();
-    }
-    seenPopStems.add(stem);
-    return {
-      ...adjusted,
-      customFields: q.customFields || {},
-    };
-  });
+  // Pastikan tidak ada butir soal yang sama atau serupa antar nomor
+  return deduplicateQuestionList(
+    populatedQuestions,
+    metadata,
+    generateSmartDraftContentForQuestion
+  );
 }
 
 export function smartFillWorkFromAcuan(

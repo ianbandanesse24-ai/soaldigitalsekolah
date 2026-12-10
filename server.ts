@@ -655,6 +655,7 @@ app.post('/api/gemini/generate-question', async (req: Request, res: Response) =>
       useOptionE = true,
       forceImage = false,
       preferredVisualType,
+      existingQuestions = [],
     } = req.body || {};
 
     const ai = getGeminiClient();
@@ -662,6 +663,22 @@ app.post('/api/gemini/generate-question', async (req: Request, res: Response) =>
     const needsByIndikator = /\b(gambar|diagram|grafik|tabel|peta|skema|rangkaian|ilustrasi|kurva|bagan|histogram|denah|perhatikan gambar|disajikan gambar|disajikan tabel|disajikan grafik|disajikan diagram|figure|chart|graph|table|diagram)\b/i.test(
       `${indikator} ${materi} ${tujuanPembelajaran}`
     );
+
+    const existingList = Array.isArray(existingQuestions)
+      ? existingQuestions
+          .filter((item: { rumusanSoal?: string }) => String(item?.rumusanSoal || '').trim().length > 0)
+          .slice(0, 30)
+      : [];
+    const antiDuplicateInstruction =
+      existingList.length > 0
+        ? [
+            `- ATURAN MUTLAK ANTI-DUPLIKASI & ANTI-KEMIRIPAN: DILARANG KERAS membuat soal yang sama, mirip, parafrase dari struktur kalimat yang sama, atau sekadar mengganti angka/nama tokoh dari soal yang sudah ada berikut ini. Wajib buat skenario, konteks, data, dan sudut pandang analisis yang BENAR-BENAR BERBEDA:`,
+            ...existingList.map(
+              (item: { nomor?: number; rumusanSoal?: string; kunci?: string }) =>
+                `  * Soal #${item.nomor ?? '-'}: ${String(item.rumusanSoal || '').replace(/\s+/g, ' ').slice(0, 180)}${item.kunci ? ` [Kunci: ${String(item.kunci).slice(0, 50)}]` : ''}`
+            ),
+          ].join('\n')
+        : `- ATURAN MUTLAK KEUNIKAN SOAL: Buat soal dengan skenario, konteks, dan struktur kalimat orisinal yang tidak klise.`;
 
     const userPrompt = [
       `Buatlah 1 butir soal berkualitas tinggi sesuai data berikut:`,
@@ -672,6 +689,7 @@ app.post('/api/gemini/generate-question', async (req: Request, res: Response) =>
       `- Indikator Soal: ${indikator || '-'}`,
       `- Bentuk Soal: ${type === 'PG' ? `Pilihan Ganda (${useOptionE ? '5 opsi A-E' : '4 opsi A-D'})` : type}`,
       `- Level Kognitif & Tingkatan: ${levelKognitif} (${tingkatanSoal})`,
+      antiDuplicateInstruction,
       isEnglishSubject
         ? `- ATURAN BAHASA MUTLAK (BAHASA INGGRIS): Karena mata pelajaran adalah ${mataPelajaran}, seluruh teks pada "soal", setiap pilihan jawaban pada "opsi" (A-E), dan "kunci" (untuk non-PG) WAJIB ditulis 100% dalam BAHASA INGGRIS SMA yang alami, baku, dan gramatikal—meskipun Indikator Soal atau Materi ditulis dalam bahasa Indonesia.`
         : '',
@@ -1201,6 +1219,7 @@ app.post('/api/gemini/analyze-and-generate', async (req: Request, res: Response)
       kurikulum = 'Kurikulum Deep Learning',
       babMateriList = [],
       questionSlots = [],
+      previousQuestions = [],
       includeOverview = true,
     } = req.body || {};
 
@@ -1270,7 +1289,7 @@ app.post('/api/gemini/analyze-and-generate', async (req: Request, res: Response)
     const systemInstruction = `Pakar asesmen SMA (${kurikulum}). Buat pemetaan analisis, indikator ABCD, dan soal akurat secara ringkas.
 
 ATURAN:
-1. 1-TO-1: Tiap soal wajib sesuai nomor slot, Jenis soal, Bab, Lingkup Materi, TP, Level (C1-C6), dan IndikatorAcuan (jika disediakan!). Semua soal unik.
+1. 1-TO-1 & ANTI-KEMIRIPAN MUTLAK: Tiap soal wajib sesuai nomor slot, Jenis soal, Bab, Lingkup Materi, TP, Level (C1-C6), dan IndikatorAcuan (jika disediakan!). DILARANG KERAS membuat soal yang sama, mirip, parafrase dari pola kalimat yang sama, atau sekadar mengganti angka/nama tokoh—baik antarslot di batch ini maupun terhadap daftar soal sebelumnya! Setiap butir soal harus memakai konteks kasus, data, bilangan, dan sudut pandang analisis yang berbeda.
 2. INDIKATOR SINKRON BENTUK SOAL: Pola ABCD ("Disajikan ..., peserta didik dapat ... dengan benar.") yang WAJIB mencerminkan Jenis slot:
    - PG: "... melalui pilihan A–E" (atau A–D bila 4 opsi).
    - JAWABAN_SINGKAT: "... secara singkat dan tepat".
@@ -1299,14 +1318,32 @@ ATURAN:
    - ESAY: "kunciEsai" rubrik bernomor dengan total skor = bobot.
    - "pembahasan": 2-3 baris padat (rumus Unicode + langkah singkat + "Hasil akhir: ...").`;
 
+    const prevList = Array.isArray(previousQuestions)
+      ? previousQuestions
+          .filter((p: { rumusanSoal?: string }) => String(p?.rumusanSoal || '').trim().length > 0)
+          .slice(-30)
+      : [];
+    const prevBlock =
+      prevList.length > 0
+        ? `SOAL YANG SUDAH ADA PADA BATCH SEBELUMNYA (WAJIB HINDARI KESAMAAN/KEMIRIPAN POLA, KONTEKS & ANGKA):\n${prevList
+            .map(
+              (p: { nomor?: number; rumusanSoal?: string }) =>
+                `- #${p.nomor ?? '-'}: ${String(p.rumusanSoal || '').replace(/\s+/g, ' ').slice(0, 150)}`
+            )
+            .join('\n')}`
+        : '';
+
     const userPrompt = [
       `Mapel: ${mataPelajaran} | ${kelas} / ${fase}`,
       `BAB, MATERI & TP:\n${babSummaryText || '(Lihat slot)'}`,
-      `HASILKAN ${questionSlots.length} BUTIR SOAL:\n${slotLines}`,
+      prevBlock,
+      `HASILKAN ${questionSlots.length} BUTIR SOAL YANG SALING BERBEDA DAN UNIK:\n${slotLines}`,
       includeOverview
         ? `Sertakan "overview" (1-2 kalimat) dan "perBabNotes".`
         : `Batch lanjutan: isi "overview":"" dan "perBabNotes":[], fokus pada array "items".`,
-    ].join('\n\n');
+    ]
+      .filter(Boolean)
+      .join('\n\n');
 
     const response = await generateTextWithFallback(
       ai,
