@@ -34,16 +34,18 @@ import {
   buildDefaultTpsForBab,
   cleanTujuanPembelajaranText,
   CP_REGULATIONS,
+  detectJenjangFromContext,
+  EducationJenjang,
+  getSubjectCatalogForJenjang,
+  getSubjectGroupsForJenjang,
   isAgamaBudiPekertiSubject,
-  SMA_SUBJECT_CATALOG,
-  SmaSubjectGroup,
 } from '../data/cpReferences';
 import {
   assignTingkatanSoal,
   computeTingkatanCounts,
   DAFTAR_FASE,
+  DAFTAR_JENJANG,
   DAFTAR_KELAS,
-  DAFTAR_MATA_PELAJARAN,
   DEFAULT_TINGKATAN_PERSENTASE,
   distributeTotalAcrossCheckedTypes,
   KURIKULUM_TETAP,
@@ -91,8 +93,33 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
   onSyncAll,
   onNavigateModule,
 }) => {
+  const activeJenjang: EducationJenjang = detectJenjangFromContext(
+    metadata.jenjang,
+    metadata.kelas,
+    metadata.fase
+  );
+  const activeSubjectCatalog = useMemo(
+    () => getSubjectCatalogForJenjang(activeJenjang),
+    [activeJenjang]
+  );
+  const activeSubjectGroups = useMemo(
+    () => getSubjectGroupsForJenjang(activeJenjang),
+    [activeJenjang]
+  );
+  const filteredKelasOptions = useMemo(
+    () => DAFTAR_KELAS.filter((k) => k.jenjang === activeJenjang),
+    [activeJenjang]
+  );
+  const filteredFaseOptions = useMemo(
+    () => DAFTAR_FASE.filter((f) => f.jenjang === activeJenjang),
+    [activeJenjang]
+  );
+
   const [customSubjectMode, setCustomSubjectMode] = useState(
-    !DAFTAR_MATA_PELAJARAN.includes(metadata.mataPelajaran)
+    () =>
+      !getSubjectCatalogForJenjang(
+        detectJenjangFromContext(metadata.jenjang, metadata.kelas, metadata.fase)
+      ).some((s) => s.name === metadata.mataPelajaran)
   );
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [showMathBar, setShowMathBar] = useState(false);
@@ -109,10 +136,10 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
   } = useMathFieldEditor();
 
   useEffect(() => {
-    if (DAFTAR_MATA_PELAJARAN.includes(metadata.mataPelajaran)) {
+    if (activeSubjectCatalog.some((s) => s.name === metadata.mataPelajaran)) {
       setCustomSubjectMode(false);
     }
-  }, [metadata.mataPelajaran]);
+  }, [activeSubjectCatalog, metadata.mataPelajaran]);
 
   useEffect(() => {
     return () => {
@@ -162,7 +189,8 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
   const cpAnalysis = analyzeCpForSubjectAndPhase(
     metadata.mataPelajaran,
     metadata.fase,
-    metadata.kelas
+    metadata.kelas,
+    activeJenjang
   );
 
 
@@ -174,12 +202,19 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
     nextKelas: string,
     nextFase: string,
     nextJenjang: string,
-    subjectChanged: boolean
+    subjectChanged: boolean,
+    namaSekolahOverride?: string
   ) => {
+    const resolvedJenjang = detectJenjangFromContext(
+      nextJenjang,
+      nextKelas,
+      nextFase
+    );
     const analysis = analyzeCpForSubjectAndPhase(
       nextMataPelajaran,
       nextFase,
-      nextKelas
+      nextKelas,
+      resolvedJenjang
     );
     const nextBabList = buildBabListFromCpAnalysis(
       analysis,
@@ -199,10 +234,13 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
 
     const nextMetadata: ExamMetadata = {
       ...metadata,
+      ...(namaSekolahOverride !== undefined
+        ? { namaSekolah: namaSekolahOverride }
+        : {}),
       mataPelajaran: nextMataPelajaran,
       kelas: nextKelas,
       fase: nextFase,
-      jenjang: nextJenjang,
+      jenjang: resolvedJenjang,
       kelasSemester: `${nextKelas} / ${nextFase}`,
       cpAcuanRegulasi: analysis.regulationFull,
       cpAcuanRingkasan: analysis.summary,
@@ -223,19 +261,52 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
         subjectChanged,
         kelas: nextKelas,
         fase: nextFase,
+        jenjang: resolvedJenjang,
       }
     );
 
     onSyncAll(nextMetadata, syncedQuestions);
     showTimedNotice(
-      `Sinkronisasi otomatis ${analysis.regulationShort}: ${nextBabList.length} Bab/Lingkup Materi & ${syncedQuestions.length} butir soal disesuaikan untuk ${nextMataPelajaran} (${nextKelas} · ${nextFase}).`
+      `Sinkronisasi otomatis ${analysis.regulationShort}: ${nextBabList.length} Bab/Lingkup Materi & ${syncedQuestions.length} butir soal disesuaikan untuk ${nextMataPelajaran} (${resolvedJenjang} · ${nextKelas} · ${nextFase}).`
+    );
+  };
+
+  const handleJenjangChange = (nextJenjang: EducationJenjang) => {
+    if (nextJenjang === activeJenjang) return;
+    const jenjangDef = DAFTAR_JENJANG.find((j) => j.value === nextJenjang);
+    if (!jenjangDef) return;
+    const nextCatalog = getSubjectCatalogForJenjang(nextJenjang);
+    const keptSubject = nextCatalog.find(
+      (s) => s.name.toLowerCase() === metadata.mataPelajaran.trim().toLowerCase()
+    );
+    const nextSubject = keptSubject ? keptSubject.name : 'Matematika';
+    const subjectChanged =
+      nextSubject.toLowerCase() !== metadata.mataPelajaran.trim().toLowerCase();
+
+    const defaultSchoolNames = new Set(
+      DAFTAR_JENJANG.map((j) => j.defaultSekolah.toLowerCase())
+    );
+    const currentSchool = (metadata.namaSekolah || '').trim();
+    const nextSchool =
+      !currentSchool || defaultSchoolNames.has(currentSchool.toLowerCase())
+        ? jenjangDef.defaultSekolah
+        : metadata.namaSekolah;
+
+    setCustomSubjectMode(false);
+    runAutoCpSync(
+      nextSubject,
+      jenjangDef.defaultKelas,
+      jenjangDef.defaultFase,
+      nextJenjang,
+      subjectChanged,
+      nextSchool
     );
   };
 
   const handleKelasChange = (kelasLabel: string) => {
     const found = DAFTAR_KELAS.find((k) => k.label === kelasLabel);
     const nextFase = found ? found.fase : metadata.fase;
-    const nextJenjang = found ? found.jenjang : metadata.jenjang;
+    const nextJenjang = found ? found.jenjang : activeJenjang;
     runAutoCpSync(
       metadata.mataPelajaran,
       kelasLabel,
@@ -246,17 +317,22 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
   };
 
   const handleFaseChange = (faseVal: string) => {
-    const nextKelas =
-      faseVal === 'Fase E'
-        ? 'Kelas X (10)'
-        : metadata.kelas === 'Kelas X (10)'
-        ? 'Kelas XI (11)'
-        : metadata.kelas;
+    const currentKelasEntry = DAFTAR_KELAS.find(
+      (k) => k.label === metadata.kelas
+    );
+    const matchingKelas =
+      currentKelasEntry && currentKelasEntry.fase === faseVal
+        ? currentKelasEntry
+        : DAFTAR_KELAS.find(
+            (k) => k.fase === faseVal && k.jenjang === activeJenjang
+          ) || DAFTAR_KELAS.find((k) => k.fase === faseVal);
+    const nextKelas = matchingKelas ? matchingKelas.label : metadata.kelas;
+    const nextJenjang = matchingKelas ? matchingKelas.jenjang : activeJenjang;
     runAutoCpSync(
       metadata.mataPelajaran,
       nextKelas,
       faseVal,
-      'SMA',
+      nextJenjang,
       false
     );
   };
@@ -1091,7 +1167,10 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
             <input
               id="profil-sekolah"
               type="text"
-              placeholder="Contoh: SMA Negeri 1 Nusantara"
+              placeholder={`Contoh: ${
+                DAFTAR_JENJANG.find((j) => j.value === activeJenjang)
+                  ?.defaultSekolah || 'SMA Negeri 1 Nusantara'
+              }`}
               value={metadata.namaSekolah}
               onChange={(e) =>
                 onUpdateMetadata({ ...metadata, namaSekolah: e.target.value })
@@ -1101,14 +1180,44 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
           </div>
         </div>
 
-        {/* Mata Pelajaran & Kelas/Fase (Tersinkron Langsung dengan CP & Bab/Materi) */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div>
+        {/* Jenjang Pendidikan + Mata Pelajaran + Kelas/Fase (Tersinkron Langsung dengan CP & Bab/Materi) */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <div className="lg:col-span-3">
+            <span className="block text-xs font-semibold text-[#2B313B]">
+              Jenjang Pendidikan
+            </span>
+            <div
+              role="group"
+              aria-label="Pilih jenjang pendidikan"
+              className="mt-1.5 grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-[#F6F7F9] p-1"
+            >
+              {DAFTAR_JENJANG.map((j) => {
+                const active = activeJenjang === j.value;
+                return (
+                  <button
+                    key={j.value}
+                    type="button"
+                    onClick={() => handleJenjangChange(j.value)}
+                    aria-pressed={active}
+                    className={`min-h-[38px] rounded-lg px-2 py-1.5 text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-[#383F4A] text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-white/80 hover:text-[#2B313B]'
+                    }`}
+                  >
+                    {j.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="lg:col-span-5">
             <label
               htmlFor="profil-mapel"
               className="block text-xs font-semibold text-slate-900"
             >
-              Mata Pelajaran (Tersinkron Otomatis)
+              Mata Pelajaran {activeJenjang} (Tersinkron Otomatis)
             </label>
             <select
               id="profil-mapel"
@@ -1123,32 +1232,21 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                     val,
                     metadata.kelas,
                     metadata.fase,
-                    metadata.jenjang,
+                    activeJenjang,
                     true
                   );
                 }
               }}
               className="mt-1.5 w-full rounded-xl border border-slate-200 bg-[#F6F7F9] px-3.5 py-2.5 text-sm text-[#2B313B] focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
             >
-              {(
-                [
-                  'Mapel Umum SMA',
-                  'Pendidikan Agama & Budi Pekerti',
-                  'Mapel Dasar Fase E (Kelas X)',
-                  'Mapel Pilihan — MIPA',
-                  'Mapel Pilihan — IPS',
-                  'Mapel Pilihan — Bahasa & Budaya',
-                  'Mapel Pilihan — Prakarya & Vokasi',
-                ] as SmaSubjectGroup[]
-              ).map((groupLabel) => {
-                const items = SMA_SUBJECT_CATALOG.filter(
+              {activeSubjectGroups.map((groupLabel) => {
+                const items = activeSubjectCatalog.filter(
                   (s) => s.group === groupLabel
                 );
                 if (items.length === 0) return null;
-                const cpTag =
-                  groupLabel === 'Pendidikan Agama & Budi Pekerti'
-                    ? 'CP 020/2026'
-                    : 'CP 046/2025';
+                const cpTag = groupLabel.includes('Pendidikan Agama')
+                  ? 'CP 020/2026'
+                  : 'CP 046/2025';
                 return (
                   <optgroup key={groupLabel} label={`${groupLabel} (${cpTag})`}>
                     {items.map((item) => (
@@ -1165,14 +1263,15 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               <div className="mt-2 flex gap-1.5">
                 <input
                   type="text"
-                  placeholder="Masukkan nama mata pelajaran SMA..."
+                  placeholder={`Masukkan nama mata pelajaran ${activeJenjang}...`}
                   value={metadata.mataPelajaran}
                   onChange={(e) => {
                     const nextVal = e.target.value;
                     const analysis = analyzeCpForSubjectAndPhase(
                       nextVal,
                       metadata.fase,
-                      metadata.kelas
+                      metadata.kelas,
+                      activeJenjang
                     );
                     onUpdateMetadata({
                       ...metadata,
@@ -1190,7 +1289,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                       metadata.mataPelajaran,
                       metadata.kelas,
                       metadata.fase,
-                      'SMA',
+                      activeJenjang,
                       true
                     )
                   }
@@ -1202,14 +1301,14 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
             )}
           </div>
 
-          <div>
+          <div className="lg:col-span-4">
             <span className="block text-xs font-semibold text-[#2B313B]">
-              Kelas / Fase SMA (Tersinkron Otomatis)
+              Kelas / Fase {activeJenjang} (Tersinkron Otomatis)
             </span>
             <div className="mt-1.5 grid grid-cols-2 gap-2.5">
               <div>
                 <label htmlFor="profil-kelas" className="sr-only">
-                  Kelas SMA
+                  Kelas {activeJenjang}
                 </label>
                 <select
                   id="profil-kelas"
@@ -1217,7 +1316,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   onChange={(e) => handleKelasChange(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-[#F6F7F9] px-3.5 py-2.5 text-sm text-[#2B313B] focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
                 >
-                  {DAFTAR_KELAS.map((k) => (
+                  {filteredKelasOptions.map((k) => (
                     <option key={k.label} value={k.label}>
                       {k.label}
                     </option>
@@ -1226,7 +1325,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               </div>
               <div>
                 <label htmlFor="profil-fase" className="sr-only">
-                  Fase SMA
+                  Fase {activeJenjang}
                 </label>
                 <select
                   id="profil-fase"
@@ -1234,7 +1333,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   onChange={(e) => handleFaseChange(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-[#F6F7F9] px-3.5 py-2.5 text-sm text-[#2B313B] focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
                 >
-                  {DAFTAR_FASE.map((f) => (
+                  {filteredFaseOptions.map((f) => (
                     <option key={f.value} value={f.value}>
                       {f.value}
                     </option>
@@ -1360,15 +1459,15 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-extrabold tracking-tight text-[#2B313B]">
-                  Acuan Capaian Pembelajaran (CP) Terbaru SMA — Analisis &amp; Sinkron Otomatis
+                  Acuan Capaian Pembelajaran (CP) Terbaru SD, SMP &amp; SMA — Analisis &amp; Sinkron Otomatis
                 </h2>
                 <span className="text-xs text-slate-400">·</span>
                 <span className="font-mono text-xs font-bold text-[#524E92]">
-                  CP 2025/2026
+                  {activeJenjang} · {metadata.fase} · CP 2025/2026
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-slate-500">
-                Khusus jenjang <strong>SMA (Fase E &amp; Fase F)</strong>: otomatis menggunakan <strong>CP 046 Tahun 2025</strong> untuk Mapel Umum &amp; Mapel Pilihan SMA serta <strong>CP 020 Tahun 2026</strong> untuk Pendidikan Agama &amp; Budi Pekerti.
+                Mendukung jenjang <strong>SD (Fase A–C)</strong>, <strong>SMP (Fase D)</strong>, dan <strong>SMA (Fase E–F)</strong>: otomatis menggunakan <strong>CP 046 Tahun 2025</strong> untuk Mapel Umum/Wajib &amp; Pilihan serta <strong>CP 020 Tahun 2026</strong> untuk Pendidikan Agama &amp; Budi Pekerti.
               </p>
             </div>
           </div>
@@ -1380,7 +1479,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                 metadata.mataPelajaran,
                 metadata.kelas,
                 metadata.fase,
-                'SMA',
+                activeJenjang,
                 false
               )
             }
@@ -1401,7 +1500,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
           >
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-xs font-bold text-[#2B313B]">
-                {CP_REGULATIONS.CP_046_2025.short} — Mapel Umum & Pilihan SMA
+                {CP_REGULATIONS.CP_046_2025.short} — Mapel Umum &amp; Pilihan ({activeJenjang})
               </span>
               <span
                 className={`font-mono text-xs font-bold ${
@@ -1414,7 +1513,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               </span>
             </div>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
-              Keputusan Kepala BSKAP No. 046/H/KR/2025 · Mapel Umum SMA (Pancasila, Matematika, Bahasa, Sejarah, PJOK, Seni) & Mapel Pilihan (MIPA, IPS, Bahasa Lanjut/Asing, PKWU).
+              Keputusan Kepala BSKAP No. 046/H/KR/2025 · Mapel Wajib SD (IPAS, Matematika, Bahasa, Koding), SMP (IPA, IPS, Informatika, Bahasa), serta Mapel Umum &amp; Pilihan SMA.
             </p>
           </div>
 
@@ -1427,7 +1526,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
           >
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-xs font-bold text-[#2B313B]">
-                {CP_REGULATIONS.CP_020_2026.short} — Agama & Budi Pekerti SMA
+                {CP_REGULATIONS.CP_020_2026.short} — Agama &amp; Budi Pekerti ({activeJenjang})
               </span>
               <span
                 className={`font-mono text-xs font-bold ${
@@ -1440,7 +1539,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               </span>
             </div>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
-              Keputusan Kepala BKPDM No. 020 Tahun 2026 (Perubahan SK 046/H/KR/2025) · PAI, Kristen, Katolik, Hindu, Buddha, Khonghucu & Kepercayaan YME.
+              Keputusan Kepala BKPDM No. 020 Tahun 2026 (Perubahan SK 046/H/KR/2025) · PAI, Kristen, Katolik, Hindu, Buddha, Khonghucu &amp; Kepercayaan YME untuk SD, SMP &amp; SMA.
             </p>
           </div>
         </div>
@@ -1456,11 +1555,11 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-extrabold tracking-tight text-[#2B313B]">
-                  1. Data Soal (Jenjang SMA Fase E &amp; F)
+                  1. Data Soal (Jenjang {activeJenjang} · {metadata.fase})
                 </h2>
                 <span className="text-xs text-slate-400">·</span>
                 <span className="text-xs font-semibold text-[#524E92]">
-                  Distribusi Bab &amp; TP
+                  Distribusi Bab &amp; TP · PG {activeJenjang === 'SMA' ? 'Opsi A–E' : 'Opsi A–D'}
                 </span>
               </div>
             </div>
@@ -1475,7 +1574,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               htmlFor="select-mapel"
               className="block text-xs font-bold text-[#2B313B]"
             >
-              A. Pilihan Mata Pelajaran
+              A. Pilihan Mata Pelajaran ({activeJenjang})
             </label>
             <select
               id="select-mapel"
@@ -1490,32 +1589,21 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                     val,
                     metadata.kelas,
                     metadata.fase,
-                    metadata.jenjang,
+                    activeJenjang,
                     true
                   );
                 }
               }}
               className="mt-2 w-full rounded-xl border border-slate-200 bg-[#F6F7F9] px-3.5 py-2.5 text-sm font-medium text-[#2B313B] focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
             >
-              {(
-                [
-                  'Mapel Umum SMA',
-                  'Pendidikan Agama & Budi Pekerti',
-                  'Mapel Dasar Fase E (Kelas X)',
-                  'Mapel Pilihan — MIPA',
-                  'Mapel Pilihan — IPS',
-                  'Mapel Pilihan — Bahasa & Budaya',
-                  'Mapel Pilihan — Prakarya & Vokasi',
-                ] as SmaSubjectGroup[]
-              ).map((groupLabel) => {
-                const items = SMA_SUBJECT_CATALOG.filter(
+              {activeSubjectGroups.map((groupLabel) => {
+                const items = activeSubjectCatalog.filter(
                   (s) => s.group === groupLabel
                 );
                 if (items.length === 0) return null;
-                const cpTag =
-                  groupLabel === 'Pendidikan Agama & Budi Pekerti'
-                    ? 'CP 020/2026'
-                    : 'CP 046/2025';
+                const cpTag = groupLabel.includes('Pendidikan Agama')
+                  ? 'CP 020/2026'
+                  : 'CP 046/2025';
                 return (
                   <optgroup key={groupLabel} label={`${groupLabel} (${cpTag})`}>
                     {items.map((item) => (
@@ -1535,14 +1623,15 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
               <div className="mt-2 flex gap-1.5">
                 <input
                   type="text"
-                  placeholder="Masukkan nama mata pelajaran SMA..."
+                  placeholder={`Masukkan nama mata pelajaran ${activeJenjang}...`}
                   value={metadata.mataPelajaran}
                   onChange={(e) => {
                     const nextVal = e.target.value;
                     const analysis = analyzeCpForSubjectAndPhase(
                       nextVal,
                       metadata.fase,
-                      metadata.kelas
+                      metadata.kelas,
+                      activeJenjang
                     );
                     onUpdateMetadata({
                       ...metadata,
@@ -1560,7 +1649,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                       metadata.mataPelajaran,
                       metadata.kelas,
                       metadata.fase,
-                      'SMA',
+                      activeJenjang,
                       true
                     )
                   }
@@ -1572,11 +1661,35 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
             )}
           </div>
 
-          {/* B. Pilihan Kelas dan Fase */}
+          {/* B. Pilihan Jenjang, Kelas dan Fase */}
           <div>
             <span className="block text-xs font-bold text-[#2B313B]">
-              B. Pilihan Kelas dan Fase
+              B. Pilihan Jenjang, Kelas &amp; Fase
             </span>
+            <div
+              role="group"
+              aria-label="Pilih jenjang soal"
+              className="mt-2 grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-[#F6F7F9] p-1"
+            >
+              {DAFTAR_JENJANG.map((j) => {
+                const active = activeJenjang === j.value;
+                return (
+                  <button
+                    key={j.value}
+                    type="button"
+                    onClick={() => handleJenjangChange(j.value)}
+                    aria-pressed={active}
+                    className={`min-h-[36px] rounded-lg px-2 py-1 text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-[#383F4A] text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-white/80 hover:text-[#2B313B]'
+                    }`}
+                  >
+                    {j.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
             <div className="mt-2 grid grid-cols-2 gap-2.5">
               <div>
                 <label htmlFor="select-kelas" className="sr-only">
@@ -1588,7 +1701,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   onChange={(e) => handleKelasChange(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-[#F6F7F9] px-3 py-2.5 text-sm font-medium text-[#2B313B] focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
                 >
-                  {DAFTAR_KELAS.map((k) => (
+                  {filteredKelasOptions.map((k) => (
                     <option key={k.label} value={k.label}>
                       {k.label}
                     </option>
@@ -1605,7 +1718,7 @@ export const DataSoalView: React.FC<DataSoalViewProps> = ({
                   onChange={(e) => handleFaseChange(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-[#F6F7F9] px-3 py-2.5 text-sm font-medium text-[#2B313B] focus:border-[#524E92] focus:bg-white focus:ring-2 focus:ring-[#524E92]/15 focus:outline-none transition-all"
                 >
-                  {DAFTAR_FASE.map((f) => (
+                  {filteredFaseOptions.map((f) => (
                     <option key={f.value} value={f.value}>
                       {f.value}
                     </option>

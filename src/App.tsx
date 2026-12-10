@@ -35,11 +35,16 @@ import {
   buildBabListFromCpAnalysis,
   buildDefaultTpsForBab,
   cleanTujuanPembelajaranText,
+  detectJenjangFromContext,
+  EducationJenjang,
+  getSubjectCatalogForJenjang,
 } from './data/cpReferences';
 import {
   assignTingkatanSoal,
+  DAFTAR_JENJANG,
   DAFTAR_KELAS,
   DEFAULT_TINGKATAN_PERSENTASE,
+  defaultUseOptionEForJenjang,
   distributeTotalAcrossCheckedTypes,
   INITIAL_PROJECT_STATE,
   isBobotIntegerAndMonotonic,
@@ -99,8 +104,10 @@ function ensureTotalBobot100(questions: QuestionItem[]): QuestionItem[] {
 
 function normalizeQuestions(
   questions: QuestionItem[],
-  persentase = DEFAULT_TINGKATAN_PERSENTASE
+  persentase = DEFAULT_TINGKATAN_PERSENTASE,
+  jenjang: EducationJenjang = 'SMA'
 ): QuestionItem[] {
+  const defaultOptE = defaultUseOptionEForJenjang(jenjang);
   const safeList = (Array.isArray(questions) ? questions : []).map((q, idx) => ({
     ...q,
     id: q?.id || `q_${idx + 1}`,
@@ -120,7 +127,12 @@ function normalizeQuestions(
     levelKognitif: q?.levelKognitif || 'C2',
     tingkatanSoal:
       q?.tingkatanSoal || tierFromCognitiveLevel(q?.levelKognitif || 'C2'),
-    useOptionE: q?.type === 'PG' ? true : Boolean(q?.useOptionE),
+    useOptionE:
+      q?.type === 'PG'
+        ? q?.useOptionE !== undefined
+          ? Boolean(q.useOptionE)
+          : defaultOptE
+        : Boolean(q?.useOptionE),
   }));
 
   const hasAnyTier = safeList.some((q) => Boolean(q.tingkatanSoal));
@@ -131,28 +143,37 @@ function normalizeQuestions(
   return ensureTotalBobot100(withTiers);
 }
 
-function normalizeSmaGradeAndPhase(
+function normalizeGradeAndPhase(
   kelas?: string,
-  fase?: string
-): { kelas: string; fase: string; jenjang: string } {
-  if (
-    fase === 'Fase F' ||
-    kelas === 'Kelas XI (11)' ||
-    kelas === 'Kelas XII (12)'
-  ) {
+  fase?: string,
+  jenjang?: string
+): { kelas: string; fase: string; jenjang: EducationJenjang } {
+  const byExactKelas = DAFTAR_KELAS.find((k) => k.label === kelas);
+  if (byExactKelas) {
     return {
-      kelas:
-        kelas === 'Kelas XI (11)' || kelas === 'Kelas XII (12)'
-          ? kelas
-          : 'Kelas XI (11)',
-      fase: 'Fase F',
-      jenjang: 'SMA',
+      kelas: byExactKelas.label,
+      fase: byExactKelas.fase,
+      jenjang: byExactKelas.jenjang,
     };
   }
+  const resolvedJenjang = detectJenjangFromContext(jenjang, kelas, fase);
+  const byFase = DAFTAR_KELAS.find(
+    (k) => k.fase === fase && k.jenjang === resolvedJenjang
+  );
+  if (byFase) {
+    return {
+      kelas: byFase.label,
+      fase: byFase.fase,
+      jenjang: byFase.jenjang,
+    };
+  }
+  const jenjangDefault =
+    DAFTAR_JENJANG.find((j) => j.value === resolvedJenjang) ||
+    DAFTAR_JENJANG[2];
   return {
-    kelas: 'Kelas X (10)',
-    fase: 'Fase E',
-    jenjang: 'SMA',
+    kelas: jenjangDefault.defaultKelas,
+    fase: jenjangDefault.defaultFase,
+    jenjang: jenjangDefault.value,
   };
 }
 
@@ -168,15 +189,17 @@ function loadStateForUser(username: string): ExamProjectState {
       ...DEFAULT_TINGKATAN_PERSENTASE,
       ...(parsed.metadata.tingkatanPersentase || {}),
     };
-    const smaGrade = normalizeSmaGradeAndPhase(
+    const gradeInfo = normalizeGradeAndPhase(
       parsed.metadata.kelas,
-      parsed.metadata.fase
+      parsed.metadata.fase,
+      parsed.metadata.jenjang
     );
     const cpAnalysis = analyzeCpForSubjectAndPhase(
       parsed.metadata.mataPelajaran ||
         INITIAL_PROJECT_STATE.metadata.mataPelajaran,
-      smaGrade.fase,
-      parsed.metadata.kelas
+      gradeInfo.fase,
+      gradeInfo.kelas,
+      gradeInfo.jenjang
     );
     const kisiCols =
       Array.isArray(parsed.kisiKisiColumns) && parsed.kisiKisiColumns.length > 0
@@ -222,7 +245,7 @@ function loadStateForUser(username: string): ExamProjectState {
               bab.namaBab,
               bab.lingkupMateri,
               subjectName,
-              smaGrade.fase,
+              gradeInfo.fase,
               bab.capaianPembelajaran
             )
           : [],
@@ -232,8 +255,8 @@ function loadStateForUser(username: string): ExamProjectState {
     const nextMeta: ExamMetadata = {
       ...INITIAL_PROJECT_STATE.metadata,
       ...parsed.metadata,
-      ...smaGrade,
-      kelasSemester: `${smaGrade.kelas} / ${smaGrade.fase}`,
+      ...gradeInfo,
+      kelasSemester: `${gradeInfo.kelas} / ${gradeInfo.fase}`,
       kurikulum: KURIKULUM_TETAP,
       cpAcuanRegulasi:
         parsed.metadata.cpAcuanRegulasi || cpAnalysis.regulationFull,
@@ -247,7 +270,7 @@ function loadStateForUser(username: string): ExamProjectState {
     };
 
     const normalizedQuestions = autoPopulateQuestionsForColumns(
-      normalizeQuestions(parsed.questions, tingkatanPersentase),
+      normalizeQuestions(parsed.questions, tingkatanPersentase, gradeInfo.jenjang),
       nextMeta,
       [...kisiCols, ...kartuCols],
       {
@@ -445,7 +468,12 @@ export default function App() {
     setProject((prev) => {
       const normalized = normalizeQuestions(
         questions,
-        prev.metadata.tingkatanPersentase
+        prev.metadata.tingkatanPersentase,
+        detectJenjangFromContext(
+          prev.metadata.jenjang,
+          prev.metadata.kelas,
+          prev.metadata.fase
+        )
       );
       const populated = autoPopulateQuestionsForColumns(
         normalized,
@@ -533,7 +561,12 @@ export default function App() {
       );
       const normalized = normalizeQuestions(
         res.questions,
-        prev.metadata.tingkatanPersentase
+        prev.metadata.tingkatanPersentase,
+        detectJenjangFromContext(
+          prev.metadata.jenjang,
+          prev.metadata.kelas,
+          prev.metadata.fase
+        )
       );
       return {
         ...prev,
@@ -560,9 +593,16 @@ export default function App() {
         if (!imported.metadata || !Array.isArray(imported.questions)) {
           throw new Error('Format file JSON tidak valid.');
         }
+        const gradeInfo = normalizeGradeAndPhase(
+          imported.metadata.kelas,
+          imported.metadata.fase,
+          imported.metadata.jenjang
+        );
         const safeMeta: ExamMetadata = {
           ...INITIAL_PROJECT_STATE.metadata,
           ...imported.metadata,
+          ...gradeInfo,
+          kelasSemester: `${gradeInfo.kelas} / ${gradeInfo.fase}`,
           kurikulum: KURIKULUM_TETAP,
           tingkatanPersentase: {
             ...DEFAULT_TINGKATAN_PERSENTASE,
@@ -594,7 +634,8 @@ export default function App() {
             : INITIAL_PROJECT_STATE.kartuSoalFields;
         const normalized = normalizeQuestions(
           imported.questions,
-          safeMeta.tingkatanPersentase
+          safeMeta.tingkatanPersentase,
+          gradeInfo.jenjang
         );
         const populated = autoPopulateQuestionsForColumns(
           normalized,
@@ -640,13 +681,108 @@ export default function App() {
     showQuickBanner('Paket soal dikembalikan ke data contoh awal.');
   };
 
+  const activeJenjang = detectJenjangFromContext(
+    project.metadata.jenjang,
+    project.metadata.kelas,
+    project.metadata.fase
+  );
+
+  const handleQuickJenjangSwitch = (nextJenjang: EducationJenjang) => {
+    if (nextJenjang === activeJenjang) return;
+    const jenjangDef = DAFTAR_JENJANG.find((j) => j.value === nextJenjang);
+    if (!jenjangDef) return;
+
+    const nextCatalog = getSubjectCatalogForJenjang(nextJenjang);
+    const keptSubject = nextCatalog.find(
+      (s) =>
+        s.name.toLowerCase() ===
+        project.metadata.mataPelajaran.trim().toLowerCase()
+    );
+    const nextSubject = keptSubject ? keptSubject.name : 'Matematika';
+    const subjectChanged =
+      nextSubject.toLowerCase() !==
+      project.metadata.mataPelajaran.trim().toLowerCase();
+
+    const defaultSchools = new Set(
+      DAFTAR_JENJANG.map((j) => j.defaultSekolah.toLowerCase())
+    );
+    const currSchool = (project.metadata.namaSekolah || '').trim();
+    const nextSchool =
+      !currSchool || defaultSchools.has(currSchool.toLowerCase())
+        ? jenjangDef.defaultSekolah
+        : project.metadata.namaSekolah;
+
+    const analysis = analyzeCpForSubjectAndPhase(
+      nextSubject,
+      jenjangDef.defaultFase,
+      jenjangDef.defaultKelas,
+      nextJenjang
+    );
+    const nextBabList = buildBabListFromCpAnalysis(
+      analysis,
+      project.metadata.babMateriList || [],
+      nextSubject,
+      jenjangDef.defaultFase,
+      jenjangDef.defaultKelas
+    );
+    const nextTotal = nextBabList.reduce(
+      (sum, b) => sum + Math.max(0, Number(b.jumlahSoal) || 0),
+      0
+    );
+    const selectedTypes = project.metadata.selectedQuestionTypes || {
+      PG: true,
+      ESAY: true,
+      JAWABAN_SINGKAT: true,
+      MENJODOHKAN: true,
+    };
+    const nextKomposisi = distributeTotalAcrossCheckedTypes(
+      nextTotal,
+      selectedTypes
+    );
+    const nextMetadata: ExamMetadata = {
+      ...project.metadata,
+      namaSekolah: nextSchool,
+      mataPelajaran: nextSubject,
+      kelas: jenjangDef.defaultKelas,
+      fase: jenjangDef.defaultFase,
+      jenjang: nextJenjang,
+      kelasSemester: `${jenjangDef.defaultKelas} / ${jenjangDef.defaultFase}`,
+      cpAcuanRegulasi: analysis.regulationFull,
+      cpAcuanRingkasan: analysis.summary,
+      babMateriList: nextBabList,
+      jumlahTotalSoal: nextTotal,
+      komposisi: nextKomposisi,
+    };
+    const syncedQuestions = syncQuestionsWithBabAndTypes(
+      project.questions,
+      nextBabList,
+      nextKomposisi,
+      selectedTypes,
+      nextSubject,
+      project.metadata.tingkatanPersentase || DEFAULT_TINGKATAN_PERSENTASE,
+      {
+        refreshCpMetadata: true,
+        subjectChanged,
+        kelas: jenjangDef.defaultKelas,
+        fase: jenjangDef.defaultFase,
+        jenjang: nextJenjang,
+      }
+    );
+    handleSyncMetadataAndQuestions(nextMetadata, syncedQuestions);
+    showQuickBanner(
+      `Jenjang beralih ke ${nextJenjang} (${jenjangDef.defaultKelas} · ${jenjangDef.defaultFase}) — PG ${nextJenjang === 'SMA' ? 'A–E' : 'A–D'}.`
+    );
+  };
+
   const handleQuickKelasSwitch = (kelasLabel: string) => {
     const found = DAFTAR_KELAS.find((k) => k.label === kelasLabel);
     const nextFase = found ? found.fase : project.metadata.fase;
+    const nextJenjang = found ? found.jenjang : activeJenjang;
     const analysis = analyzeCpForSubjectAndPhase(
       project.metadata.mataPelajaran,
       nextFase,
-      kelasLabel
+      kelasLabel,
+      nextJenjang
     );
     const nextBabList = buildBabListFromCpAnalysis(
       analysis,
@@ -673,7 +809,7 @@ export default function App() {
       ...project.metadata,
       kelas: kelasLabel,
       fase: nextFase,
-      jenjang: 'SMA',
+      jenjang: nextJenjang,
       kelasSemester: `${kelasLabel} / ${nextFase}`,
       cpAcuanRegulasi: analysis.regulationFull,
       cpAcuanRingkasan: analysis.summary,
@@ -693,11 +829,12 @@ export default function App() {
         subjectChanged: false,
         kelas: kelasLabel,
         fase: nextFase,
+        jenjang: nextJenjang,
       }
     );
     handleSyncMetadataAndQuestions(nextMetadata, syncedQuestions);
     showQuickBanner(
-      `Berhasil disinkronkan ke ${kelasLabel} (${nextFase}) · ${nextBabList.length} Bab.`
+      `Berhasil disinkronkan ke ${nextJenjang} · ${kelasLabel} (${nextFase}) · ${nextBabList.length} Bab.`
     );
   };
 
@@ -1227,18 +1364,45 @@ export default function App() {
                   </button>
                 </div>
 
-                <select
-                  aria-label="Pilih kelas SMA"
-                  value={project.metadata.kelas}
-                  onChange={(e) => handleQuickKelasSwitch(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-[#F6F7F9] px-3 py-1.5 text-xs font-bold text-[#2B313B] focus:border-[#524E92] focus:outline-none cursor-pointer"
-                >
-                  {DAFTAR_KELAS.map((k) => (
-                    <option key={k.label} value={k.label}>
-                      {k.label}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div
+                    role="group"
+                    aria-label="Pilih jenjang pendidikan"
+                    className="inline-flex items-center gap-0.5 rounded-xl border border-slate-200 bg-[#F6F7F9] p-0.5"
+                  >
+                    {DAFTAR_JENJANG.map((j) => {
+                      const active = activeJenjang === j.value;
+                      return (
+                        <button
+                          key={j.value}
+                          type="button"
+                          onClick={() => handleQuickJenjangSwitch(j.value)}
+                          aria-pressed={active}
+                          className={`min-h-[30px] rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                            active
+                              ? 'bg-[#383F4A] text-white shadow-2xs'
+                              : 'text-slate-600 hover:text-[#2B313B]'
+                          }`}
+                        >
+                          {j.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <select
+                    aria-label={`Pilih kelas ${activeJenjang}`}
+                    value={project.metadata.kelas}
+                    onChange={(e) => handleQuickKelasSwitch(e.target.value)}
+                    className="rounded-xl border border-slate-200 bg-[#F6F7F9] px-3 py-1.5 text-xs font-bold text-[#2B313B] focus:border-[#524E92] focus:outline-none cursor-pointer"
+                  >
+                    {DAFTAR_KELAS.filter((k) => k.jenjang === activeJenjang).map((k) => (
+                      <option key={k.label} value={k.label}>
+                        {k.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             )}
 
@@ -1257,19 +1421,44 @@ export default function App() {
                     <p className="text-xs sm:text-[13px] leading-relaxed text-slate-500 max-w-sm">
                       Susun Kisi-Kisi, Kartu Soal, dan Naskah Siap Cetak A4 untuk{' '}
                       <span className="font-semibold text-[#2B313B]">
-                        {project.metadata.mataPelajaran}
+                        {activeJenjang} · {project.metadata.mataPelajaran}
                       </span>{' '}
                       · {project.metadata.kurikulum}.
                     </p>
 
                     <div className="pt-1 flex flex-wrap items-center gap-2">
+                      <div
+                        role="group"
+                        aria-label="Pilih jenjang pendidikan"
+                        className="inline-flex items-center gap-0.5 rounded-xl border border-slate-200/90 bg-white p-0.5 shadow-2xs"
+                      >
+                        {DAFTAR_JENJANG.map((j) => {
+                          const active = activeJenjang === j.value;
+                          return (
+                            <button
+                              key={j.value}
+                              type="button"
+                              onClick={() => handleQuickJenjangSwitch(j.value)}
+                              aria-pressed={active}
+                              className={`min-h-[34px] rounded-lg px-2.5 py-1 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                                active
+                                  ? 'bg-[#383F4A] text-white'
+                                  : 'text-slate-600 hover:bg-[#F6F7F9] hover:text-[#2B313B]'
+                              }`}
+                            >
+                              {j.shortLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+
                       <select
-                        aria-label="Pilih kelas SMA"
+                        aria-label={`Pilih kelas ${activeJenjang}`}
                         value={project.metadata.kelas}
                         onChange={(e) => handleQuickKelasSwitch(e.target.value)}
                         className="rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs font-bold text-[#2B313B] shadow-2xs focus:border-[#524E92] focus:outline-none cursor-pointer"
                       >
-                        {DAFTAR_KELAS.map((k) => (
+                        {DAFTAR_KELAS.filter((k) => k.jenjang === activeJenjang).map((k) => (
                           <option key={k.label} value={k.label}>
                             {k.label} · {k.fase}
                           </option>
@@ -1922,9 +2111,9 @@ export default function App() {
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Kelas / Fase</span>
-                <span className="font-bold text-[#2B313B]">
-                  {project.metadata.kelas} · {project.metadata.fase}
+                <span className="text-slate-500">Jenjang / Kelas / Fase</span>
+                <span className="font-bold text-[#2B313B] text-right">
+                  {activeJenjang} · {project.metadata.kelas} · {project.metadata.fase}
                 </span>
               </div>
               <div className="flex justify-between gap-2">

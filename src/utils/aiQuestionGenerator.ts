@@ -4,6 +4,8 @@ import {
   GeneratedQuestionAiResponse,
   QuestionItem,
 } from '../types/exam';
+import { detectJenjangFromContext } from '../data/cpReferences';
+import { defaultUseOptionEForJenjang } from '../data/defaultExamData';
 import {
   buildLocalAnalysisSummary,
   doesIndikatorMismatchType,
@@ -256,12 +258,17 @@ function parseAiOptionsToOpsiPg(
   return result;
 }
 
-function extractPgKeyLetter(kunciRaw: string): 'A' | 'B' | 'C' | 'D' | 'E' {
+function extractPgKeyLetter(
+  kunciRaw: string,
+  useOptionE = true
+): 'A' | 'B' | 'C' | 'D' | 'E' {
   const m = String(kunciRaw || '')
     .trim()
     .toUpperCase()
     .match(/\b([A-E])\b/);
-  return (m?.[1] as 'A' | 'B' | 'C' | 'D' | 'E') || 'A';
+  const letter = (m?.[1] as 'A' | 'B' | 'C' | 'D' | 'E') || 'A';
+  if (!useOptionE && letter === 'E') return 'D';
+  return letter;
 }
 
 function buildDeterministicMatplotlibScript(
@@ -474,10 +481,21 @@ export async function generateAiQuestionWithVisual(
   );
   const existingSummaries = toExistingQuestionSummaries(siblingQuestions, question.id);
 
+  const resolvedJenjang = detectJenjangFromContext(
+    metadata.jenjang,
+    metadata.kelas,
+    metadata.fase
+  );
+  const effectiveUseOptionE =
+    question.useOptionE !== undefined
+      ? Boolean(question.useOptionE)
+      : defaultUseOptionEForJenjang(resolvedJenjang);
+
   let data: GeneratedQuestionAiResponse & { error?: string };
   try {
     const requestPayload = (extraExisting: typeof existingSummaries) => ({
       mataPelajaran: metadata.mataPelajaran,
+      jenjang: resolvedJenjang,
       kelas: metadata.kelas,
       fase: metadata.fase,
       materi: question.materi,
@@ -487,7 +505,7 @@ export async function generateAiQuestionWithVisual(
       levelKognitif: question.levelKognitif,
       tingkatanSoal: question.tingkatanSoal,
       type: question.type,
-      useOptionE: question.useOptionE,
+      useOptionE: effectiveUseOptionE,
       forceImage: mustRequireImage,
       preferredVisualType: options?.preferredVisualType,
       existingQuestions: extraExisting,
@@ -606,7 +624,7 @@ export async function generateAiQuestionWithVisual(
                 `B. ${localDraft.opsiPg.B}`,
                 `C. ${localDraft.opsiPg.C}`,
                 `D. ${localDraft.opsiPg.D}`,
-                `E. ${localDraft.opsiPg.E}`,
+                ...(localDraft.useOptionE ? [`E. ${localDraft.opsiPg.E}`] : []),
               ]
             : [],
         kunci:
@@ -635,12 +653,13 @@ export async function generateAiQuestionWithVisual(
   };
 
   if (question.type === 'PG' && Array.isArray(data.opsi) && data.opsi.length > 0) {
+    patch.useOptionE = effectiveUseOptionE;
     patch.opsiPg = parseAiOptionsToOpsiPg(
       data.opsi,
       question.opsiPg,
-      question.useOptionE
+      effectiveUseOptionE
     );
-    patch.kunciPg = extractPgKeyLetter(cleanKunci);
+    patch.kunciPg = extractPgKeyLetter(cleanKunci, effectiveUseOptionE);
   } else if (question.type === 'JAWABAN_SINGKAT' && cleanKunci) {
     patch.kunciSingkat = cleanKunci;
   } else if (
@@ -1154,11 +1173,21 @@ export async function analyzeAndGenerateExamPackage(
 
   const priorGeneratedSummaries: Array<{ nomor: number; rumusanSoal: string }> = [];
 
+  const resolvedJenjang = detectJenjangFromContext(
+    metadata.jenjang,
+    metadata.kelas,
+    metadata.fase
+  );
+
   const chunkTasks = chunks.map(({ start, items: chunk }) => async () => {
     const questionSlots = chunk.map((q) => {
       const matchedBab = babList.find(
         (b) => b.id === q.babId || b.namaBab === q.namaBab
       );
+      const slotUseOptE =
+        q.useOptionE !== undefined
+          ? Boolean(q.useOptionE)
+          : defaultUseOptionEForJenjang(resolvedJenjang);
       return {
         nomor: q.nomor,
         type: q.type,
@@ -1172,7 +1201,7 @@ export async function analyzeAndGenerateExamPackage(
         levelKognitif: q.levelKognitif,
         tingkatanSoal: q.tingkatanSoal,
         bobot: q.bobot,
-        useOptionE: q.type === 'PG' ? true : q.useOptionE,
+        useOptionE: q.type === 'PG' ? slotUseOptE : q.useOptionE,
       };
     });
 
@@ -1192,6 +1221,7 @@ export async function analyzeAndGenerateExamPackage(
       '/api/gemini/analyze-and-generate',
       {
         mataPelajaran: metadata.mataPelajaran,
+        jenjang: resolvedJenjang,
         kelas: metadata.kelas,
         fase: metadata.fase,
         kurikulum: metadata.kurikulum,
@@ -1344,9 +1374,13 @@ export async function analyzeAndGenerateExamPackage(
     };
 
     if (q.type === 'PG' && Array.isArray(generated.opsi) && generated.opsi.length > 0) {
-      nextQ.useOptionE = true;
-      nextQ.opsiPg = parseAiOptionsToOpsiPg(generated.opsi, q.opsiPg, true);
-      nextQ.kunciPg = extractPgKeyLetter(generated.kunciPg || q.kunciPg);
+      const slotUseOptE =
+        q.useOptionE !== undefined
+          ? Boolean(q.useOptionE)
+          : defaultUseOptionEForJenjang(resolvedJenjang);
+      nextQ.useOptionE = slotUseOptE;
+      nextQ.opsiPg = parseAiOptionsToOpsiPg(generated.opsi, q.opsiPg, slotUseOptE);
+      nextQ.kunciPg = extractPgKeyLetter(generated.kunciPg || q.kunciPg, slotUseOptE);
     } else if (q.type === 'JAWABAN_SINGKAT' && generated.kunciSingkat?.trim()) {
       nextQ.kunciSingkat = convertAsciiMathToUnicode(generated.kunciSingkat.trim());
     } else if (

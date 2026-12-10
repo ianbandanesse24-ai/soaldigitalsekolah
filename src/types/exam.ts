@@ -191,6 +191,7 @@ export interface UploadedFormatAcuan {
       | 'mataPelajaran'
       | 'kelas'
       | 'fase'
+      | 'jenjang'
     >
   >;
 }

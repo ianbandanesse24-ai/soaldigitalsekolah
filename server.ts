@@ -550,7 +550,7 @@ function reconcilePgKeyWithPembahasan(
   return currentLetter;
 }
 
-const QUESTION_SYSTEM_INSTRUCTION = `Anda adalah ahli pembuat soal dan penyaji konten matematika, sains, dan teknis SMA Kurikulum Deep Learning (Fase E & F) yang presisi, visual, rapi, dan akurat.
+const QUESTION_SYSTEM_INSTRUCTION = `Anda adalah ahli pembuat soal dan penyaji konten matematika, sains, sosial, bahasa, dan teknis jenjang SD/MI, SMP/MTs, dan SMA/MA Kurikulum Deep Learning / Merdeka (Fase A–F) yang presisi, visual, rapi, dan akurat.
 
 Keluaran output HANYA dalam format JSON dengan struktur tepat berikut:
 {
@@ -643,6 +643,7 @@ app.post('/api/gemini/generate-question', async (req: Request, res: Response) =>
   try {
     const {
       mataPelajaran = 'Matematika',
+      jenjang = '',
       kelas = 'Kelas X (10)',
       fase = 'Fase E',
       materi = '',
@@ -652,11 +653,24 @@ app.post('/api/gemini/generate-question', async (req: Request, res: Response) =>
       levelKognitif = 'C3',
       tingkatanSoal = 'MOTS',
       type = 'PG',
-      useOptionE = true,
+      useOptionE,
       forceImage = false,
       preferredVisualType,
       existingQuestions = [],
     } = req.body || {};
+
+    const resolvedJenjang = (() => {
+      const j = String(jenjang || '').toUpperCase();
+      if (j.includes('SD')) return 'SD';
+      if (j.includes('SMP')) return 'SMP';
+      if (j.includes('SMA')) return 'SMA';
+      const kf = `${fase} ${kelas}`.toLowerCase();
+      if (/fase\s*[abc]\b|\bkelas\s*(?:i|ii|iii|iv|v|vi|[1-6])\b/.test(kf)) return 'SD';
+      if (/fase\s*d\b|\bkelas\s*(?:vii|viii|ix|[7-9])\b/.test(kf)) return 'SMP';
+      return 'SMA';
+    })();
+    const effectiveUseOptionE =
+      useOptionE !== undefined ? Boolean(useOptionE) : resolvedJenjang === 'SMA';
 
     const ai = getGeminiClient();
     const isEnglishSubject = /\b(bahasa\s+inggris|english)\b/i.test(String(mataPelajaran));
@@ -682,16 +696,17 @@ app.post('/api/gemini/generate-question', async (req: Request, res: Response) =>
 
     const userPrompt = [
       `Buatlah 1 butir soal berkualitas tinggi sesuai data berikut:`,
+      `- Jenjang / Kelas / Fase: ${resolvedJenjang} / ${kelas} / ${fase}`,
       `- Mata Pelajaran: ${mataPelajaran}`,
-      `- Kelas / Fase: ${kelas} / ${fase}`,
       `- Bab / Lingkup Materi: ${namaBab ? `${namaBab} — ` : ''}${materi}`,
       `- Tujuan Pembelajaran: ${tujuanPembelajaran || '-'}`,
       `- Indikator Soal: ${indikator || '-'}`,
-      `- Bentuk Soal: ${type === 'PG' ? `Pilihan Ganda (${useOptionE ? '5 opsi A-E' : '4 opsi A-D'})` : type}`,
+      `- Bentuk Soal: ${type === 'PG' ? `Pilihan Ganda (${effectiveUseOptionE ? 'WAJIB tepat 5 opsi A-E' : 'WAJIB tepat 4 opsi A-D, TANPA opsi E'})` : type}`,
       `- Level Kognitif & Tingkatan: ${levelKognitif} (${tingkatanSoal})`,
+      `- Sesuaikan tingkat kerumitan bahasa, konteks, dan kedalaman materi secara tepat untuk peserta didik jenjang ${resolvedJenjang} (${kelas}).`,
       antiDuplicateInstruction,
       isEnglishSubject
-        ? `- ATURAN BAHASA MUTLAK (BAHASA INGGRIS): Karena mata pelajaran adalah ${mataPelajaran}, seluruh teks pada "soal", setiap pilihan jawaban pada "opsi" (A-E), dan "kunci" (untuk non-PG) WAJIB ditulis 100% dalam BAHASA INGGRIS SMA yang alami, baku, dan gramatikal—meskipun Indikator Soal atau Materi ditulis dalam bahasa Indonesia.`
+        ? `- ATURAN BAHASA MUTLAK (BAHASA INGGRIS): Karena mata pelajaran adalah ${mataPelajaran}, seluruh teks pada "soal", setiap pilihan jawaban pada "opsi" (${effectiveUseOptionE ? 'A-E' : 'A-D'}), dan "kunci" (untuk non-PG) WAJIB ditulis 100% dalam BAHASA INGGRIS jenjang ${resolvedJenjang} (${kelas}) yang alami, baku, dan gramatikal—meskipun Indikator Soal atau Materi ditulis dalam bahasa Indonesia.`
         : '',
       forceImage || needsByIndikator
         ? `- ATURAN MUTLAK VISUAL-SOAL: WAJIB "butuh_gambar": true! Gambar/diagram/tabel/grafik pada "kode_svg" atau "deskripsi_gambar" HARUS menggambarkan objek, ukuran, label huruf/angka yang PERSIS SAMA dengan "Indikator Soal" dan "soal". Jangan sampai soalnya lain dan gambarnya lain. Khusus bila berupa GRAFIK, sesuaikan persis dengan perintah & pertanyaan soal agar siswa dapat MENJAWAB SOAL DENGAN MUDAH langsung dari grafik: tampilkan angka skala jelas di sumbu X & Y mulai dari titik tengah 0 (atau sudut 0 untuk diagram batang/waktu), garis kisi rapi, kurva akurat, dan garis putus-putus proyeksi dari titik yang ditanyakan ke angka pada sumbu!`
@@ -797,15 +812,22 @@ app.post('/api/gemini/generate-question', async (req: Request, res: Response) =>
         ? sanitizeSvgMarkup(stripLatexToUnicode(parsed.kode_svg))
         : '';
 
-    const cleanedOpsi = Array.isArray(parsed.opsi)
+    const rawCleanedOpsi = Array.isArray(parsed.opsi)
       ? parsed.opsi.map((o: unknown) => stripLatexToUnicode(String(o)))
       : [];
+    const cleanedOpsi =
+      type === 'PG' && !effectiveUseOptionE
+        ? rawCleanedOpsi.filter((o) => !/^\s*E\s*[.):-]/i.test(o)).slice(0, 4)
+        : rawCleanedOpsi;
     const cleanedPembahasan = stripLatexToUnicode(String(parsed.pembahasan || '').trim());
     const rawKunci = stripLatexToUnicode(String(parsed.kunci || '').trim());
-    const reconciledKunci =
+    let reconciledKunci =
       type === 'PG' && cleanedOpsi.length > 0
         ? reconcilePgKeyWithPembahasan(cleanedOpsi, rawKunci, cleanedPembahasan)
         : rawKunci;
+    if (type === 'PG' && !effectiveUseOptionE && reconciledKunci === 'E') {
+      reconciledKunci = 'D';
+    }
     const finalIndikator = stripLatexToUnicode(String(parsed.indikator || '').trim()) || String(indikator || '');
     const finalSoal = stripLatexToUnicode(String(parsed.soal || '').trim());
     const finalButuhGambar = Boolean(parsed.butuh_gambar || forceImage || needsByIndikator);
@@ -1214,6 +1236,7 @@ app.post('/api/gemini/analyze-and-generate', async (req: Request, res: Response)
   try {
     const {
       mataPelajaran = 'Matematika',
+      jenjang = '',
       kelas = 'Kelas X (10)',
       fase = 'Fase E',
       kurikulum = 'Kurikulum Deep Learning',
@@ -1222,6 +1245,17 @@ app.post('/api/gemini/analyze-and-generate', async (req: Request, res: Response)
       previousQuestions = [],
       includeOverview = true,
     } = req.body || {};
+
+    const resolvedJenjang = (() => {
+      const j = String(jenjang || '').toUpperCase();
+      if (j.includes('SD')) return 'SD';
+      if (j.includes('SMP')) return 'SMP';
+      if (j.includes('SMA')) return 'SMA';
+      const kf = `${fase} ${kelas}`.toLowerCase();
+      if (/fase\s*[abc]\b|\bkelas\s*(?:i|ii|iii|iv|v|vi|[1-6])\b/.test(kf)) return 'SD';
+      if (/fase\s*d\b|\bkelas\s*(?:vii|viii|ix|[7-9])\b/.test(kf)) return 'SMP';
+      return 'SMA';
+    })();
 
     if (!Array.isArray(questionSlots) || questionSlots.length === 0) {
       res.status(400).json({
@@ -1232,7 +1266,7 @@ app.post('/api/gemini/analyze-and-generate', async (req: Request, res: Response)
 
     const ai = getGeminiClient();
     const isEnglishSubject = /\b(bahasa\s+inggris|english)\b/i.test(String(mataPelajaran));
-    const isCalcSubject = /matematika|fisika|kimia|ekonomi|akuntansi|informatika|statistika|ipa|ilmu pengetahuan alam/i.test(
+    const isCalcSubject = /matematika|fisika|kimia|ekonomi|akuntansi|informatika|koding|statistika|\bipa\b|\bipas\b|ilmu pengetahuan alam/i.test(
       String(mataPelajaran)
     );
 
@@ -1282,24 +1316,25 @@ app.post('/api/gemini/analyze-and-generate', async (req: Request, res: Response)
           ? `, IndikatorAcuan="${s.indikator}"${s.hasManualIndikator ? ' [PATUHI PERSIS]' : ''}`
           : '';
         const visInfo = slotNeedsImg ? ', WAJIB_BERGAMBAR=true' : '';
-        return `- Nomor ${s.nomor}: Jenis=${s.type}${s.type === 'PG' ? (s.useOptionE !== false ? ' (5 opsi A-E)' : ' (4 opsi A-D)') : ''}, Bab="${s.namaBab || '-'}", Lingkup="${s.lingkupMateri || '-'}", TP="${s.tujuanPembelajaran || '-'}", Level=${s.levelKognitif || 'C3'} (${s.tingkatanSoal || 'MOTS'}), Bobot=${s.bobot ?? 1}${indInfo}${visInfo}`;
+        const slotOptE = s.useOptionE !== undefined ? Boolean(s.useOptionE) : resolvedJenjang === 'SMA';
+        return `- Nomor ${s.nomor}: Jenis=${s.type}${s.type === 'PG' ? (slotOptE ? ' (5 opsi A-E)' : ' (4 opsi A-D)') : ''}, Bab="${s.namaBab || '-'}", Lingkup="${s.lingkupMateri || '-'}", TP="${s.tujuanPembelajaran || '-'}", Level=${s.levelKognitif || 'C3'} (${s.tingkatanSoal || 'MOTS'}), Bobot=${s.bobot ?? 1}${indInfo}${visInfo}`;
       })
       .join('\n');
 
-    const systemInstruction = `Pakar asesmen SMA (${kurikulum}). Buat pemetaan analisis, indikator ABCD, dan soal akurat secara ringkas.
+    const systemInstruction = `Pakar asesmen jenjang ${resolvedJenjang} (${kelas} / ${fase}, ${kurikulum}). Buat pemetaan analisis, indikator ABCD, dan soal akurat yang sesuai tingkat perkembangan kognitif dan bahasa peserta didik ${resolvedJenjang} secara ringkas.
 
 ATURAN:
 1. 1-TO-1 & ANTI-KEMIRIPAN MUTLAK: Tiap soal wajib sesuai nomor slot, Jenis soal, Bab, Lingkup Materi, TP, Level (C1-C6), dan IndikatorAcuan (jika disediakan!). DILARANG KERAS membuat soal yang sama, mirip, parafrase dari pola kalimat yang sama, atau sekadar mengganti angka/nama tokoh—baik antarslot di batch ini maupun terhadap daftar soal sebelumnya! Setiap butir soal harus memakai konteks kasus, data, bilangan, dan sudut pandang analisis yang berbeda.
 2. INDIKATOR SINKRON BENTUK SOAL: Pola ABCD ("Disajikan ..., peserta didik dapat ... dengan benar.") yang WAJIB mencerminkan Jenis slot:
-   - PG: "... melalui pilihan A–E" (atau A–D bila 4 opsi).
+   - PG: "... melalui pilihan A–E" (atau "... melalui pilihan A–D" bila diminta 4 opsi A-D).
    - JAWABAN_SINGKAT: "... secara singkat dan tepat".
    - MENJODOHKAN: "... memasangkan pernyataan/unsur kolom kiri dengan padanan kolom kanan secara tepat".
    - ESAY: "... menguraikan langkah analisis/penyelesaian ... secara sistematis dan lengkap".
    Jika butuhGambar=true atau slot bertanda WAJIB_BERGAMBAR=true, frasa "Disajikan ..." WAJIB menyebut media visualnya (misal "Disajikan tabel/grafik/diagram/gambar ...").
 3. BAHASA: ${
       isEnglishSubject
-        ? 'MAPEL BAHASA INGGRIS: Seluruh rumusanSoal, opsi A-E, kunciSingkat, pasanganMenjodohkan, dan kunciEsai WAJIB 100% BAHASA INGGRIS SMA baku!'
-        : 'Bahasa Indonesia baku dan jelas.'
+        ? `MAPEL BAHASA INGGRIS: Seluruh rumusanSoal, opsi (${resolvedJenjang === 'SMA' ? 'A-E' : 'A-D'}), kunciSingkat, pasanganMenjodohkan, dan kunciEsai WAJIB 100% BAHASA INGGRIS jenjang ${resolvedJenjang} (${kelas}) yang baku!`
+        : `Bahasa Indonesia baku, jelas, dan sesuai jenjang ${resolvedJenjang} (${kelas}).`
     }
 4. KONTEN: ${
       isCalcSubject
@@ -1312,7 +1347,7 @@ ATURAN:
    - Jika suatu slot memiliki IndikatorAcuan bergambar (misal "Disajikan gambar lingkaran ..." atau "Disajikan tabel ..."), maka soal, opsi, kunci, pembahasan, dan "deskripsiGambar" WAJIB membahas dan menggambar objek/angka/label yang PERSIS SAMA dengan IndikatorAcuan tersebut (dilarang membuat soal lain atau gambar lain!).
    - Jika butuhGambar=true: isi "jenisGambar" ("svg" untuk grafik/tabel/geometri/skema/rangkaian, atau "ai" untuk ilustrasi biologi/peta/eksperimen) dan "deskripsiGambar" rinci yang mencantumkan seluruh angka/label pada soal (untuk GRAFIK Kartesius/fungsi wajib menyertakan titik tengah 0, angka skala sumbu X & Y mulai dari 0 yang lengkap, serta garis bantu proyeksi agar soal mudah dijawab langsung dari pembacaan grafik; PG: stimulus data lengkap; JAWABAN_SINGKAT: tampilkan target "?" persis = kunciSingkat; MENJODOHKAN: tampilkan elemen berlabel nomor 1-4 yang cocok 1-ke-1 dengan pasanganMenjodohkan; ESAY: data multi-baris/multi-fase untuk uraian).
 7. LENGKAP & PADAT:
-   - PG: 5 opsi ["A. ...","B. ...","C. ...","D. ...","E. ..."] (atau 4 jika diminta 4) & "kunciPg" 1 huruf.
+   - PG: jika slot berlabel (4 opsi A-D) buat tepat 4 opsi ["A. ...","B. ...","C. ...","D. ..."] & kunci A–D; jika (5 opsi A-E) buat 5 opsi ["A. ...", ..., "E. ..."] & kunci A–E.
    - JAWABAN_SINGKAT: "kunciSingkat" pasti & singkat.
    - MENJODOHKAN: 4 pasang { "premise", "match" }.
    - ESAY: "kunciEsai" rubrik bernomor dengan total skor = bobot.
@@ -1334,7 +1369,7 @@ ATURAN:
         : '';
 
     const userPrompt = [
-      `Mapel: ${mataPelajaran} | ${kelas} / ${fase}`,
+      `Jenjang: ${resolvedJenjang} | Mapel: ${mataPelajaran} | ${kelas} / ${fase}`,
       `BAB, MATERI & TP:\n${babSummaryText || '(Lihat slot)'}`,
       prevBlock,
       `HASILKAN ${questionSlots.length} BUTIR SOAL YANG SALING BERBEDA DAN UNIK:\n${slotLines}`,
@@ -1477,11 +1512,17 @@ ATURAN:
             ? 'svg'
             : 'ai'
           : undefined;
-        const cleanedOpsi = Array.isArray(item.opsi)
+        const slotUseOptE =
+          slot?.useOptionE !== undefined ? Boolean(slot.useOptionE) : resolvedJenjang === 'SMA';
+        const rawCleanedOpsi = Array.isArray(item.opsi)
           ? item.opsi.map((o) => stripLatexToUnicode(String(o || '').trim()))
           : [];
+        const cleanedOpsi =
+          slot?.type === 'PG' && !slotUseOptE
+            ? rawCleanedOpsi.filter((o) => !/^\s*E\s*[.):-]/i.test(o)).slice(0, 4)
+            : rawCleanedOpsi;
         const cleanedPembahasan = stripLatexToUnicode(String(item.pembahasan || '').trim());
-        const reconciledKunciPg =
+        let reconciledKunciPg =
           cleanedOpsi.length > 0
             ? reconcilePgKeyWithPembahasan(
                 cleanedOpsi,
@@ -1489,6 +1530,9 @@ ATURAN:
                 cleanedPembahasan
               )
             : String(item.kunciPg || 'A').trim().toUpperCase().slice(0, 1) || 'A';
+        if (slot?.type === 'PG' && !slotUseOptE && reconciledKunciPg === 'E') {
+          reconciledKunciPg = 'D';
+        }
         const rawDesc = stripLatexToUnicode(String(item.deskripsiGambar || '').trim());
 
         return {

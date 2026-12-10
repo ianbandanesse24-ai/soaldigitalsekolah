@@ -14,6 +14,7 @@ import {
   buildDefaultTpsForBab,
   cleanTujuanPembelajaranText,
   CP_REGULATIONS,
+  detectJenjangFromContext,
   isAgamaBudiPekertiSubject,
 } from '../data/cpReferences';
 import {
@@ -237,7 +238,7 @@ function extractSubtopics(scope: string, fallback: string): string[] {
 }
 
 function isCalculationSubject(subject: string): boolean {
-  return /matematika|fisika|kimia|ekonomi|akuntansi|informatika|statistika|ipa|ilmu pengetahuan alam|prakarya|pkwu/i.test(
+  return /matematika|fisika|kimia|ekonomi|akuntansi|informatika|koding|statistika|\bipa\b|\bipas\b|ilmu pengetahuan alam|prakarya|pkwu/i.test(
     subject
   );
 }
@@ -814,10 +815,16 @@ export function syncQuestionForTypeChange(
   metadata: ExamMetadata
 ): QuestionItem {
   const tp = q.tujuanPembelajaran || generateDefaultTujuanPembelajaran(q, metadata);
+  const resolvedJenjang = detectJenjangFromContext(
+    metadata.jenjang,
+    metadata.kelas,
+    metadata.fase
+  );
+  const defaultOptE = resolvedJenjang === 'SD' || resolvedJenjang === 'SMP' ? false : true;
   const preparedBase: QuestionItem = {
     ...q,
     type: nextType,
-    useOptionE: nextType === 'PG' ? true : q.useOptionE,
+    useOptionE: nextType === 'PG' ? (q.useOptionE ?? defaultOptE) : q.useOptionE,
   };
 
   if (q.isAutoDraft || isPlaceholderIndikator(q.indikator) || isPlaceholderRumusan(q.rumusanSoal)) {
@@ -933,13 +940,16 @@ function classifySubjectDomain(subject: string): SubjectDomain {
   if (s.includes('fisika')) return 'FISIKA';
   if (s.includes('kimia')) return 'KIMIA';
   if (s.includes('biologi')) return 'BIOLOGI';
-  if (s.includes('informatika')) return 'INFORMATIKA';
+  if (s.includes('informatika') || s.includes('koding') || s.includes('kecerdasan artifisial')) {
+    return 'INFORMATIKA';
+  }
   if (s.includes('ekonomi') || s.includes('akuntansi') || s.includes('prakarya') || s.includes('pkwu')) {
     return 'EKONOMI';
   }
   if (s.includes('bahasa') || s.includes('sastra')) return 'BAHASA';
   if (s.includes('pjok') || s.includes('jasmani') || s.includes('seni')) return 'SENI_PJOK';
-  if (s.includes('ilmu pengetahuan alam') || s.includes('ipa')) return 'FISIKA';
+  if (s.includes('ipas') || s.includes('alam dan sosial')) return 'BIOLOGI';
+  if (s.includes('ilmu pengetahuan alam') || /\bipa\b/.test(s)) return 'FISIKA';
   return 'SOSIAL_PPKN';
 }
 
@@ -1762,6 +1772,8 @@ function buildDomainQuestionBlueprint(params: {
   const {
     domain,
     subject,
+    kelas,
+    fase,
     babTitle,
     scope,
     subtopic,
@@ -1773,6 +1785,7 @@ function buildDomainQuestionBlueprint(params: {
     tpText,
     wantsVisual,
   } = params;
+  const resolvedJenjang = detectJenjangFromContext(undefined, kelas, fase);
 
   const tpGuidance = extractTpGuidance(tpText);
   const rawSub =
@@ -1828,6 +1841,21 @@ function buildDomainQuestionBlueprint(params: {
   // 1. PILIHAN GANDA (PG)
   if (type === 'PG') {
     if (domain === 'MATEMATIKA') {
+      if (resolvedJenjang === 'SD' || resolvedJenjang === 'SMP') {
+        const sdSmpMathPg = buildCalculationBlueprint({
+          domain: 'MATEMATIKA',
+          subject,
+          babTitle,
+          scope,
+          subtopic,
+          tier,
+          type,
+          variantIdx,
+          indikator,
+          jenjang: resolvedJenjang,
+        });
+        if (sdSmpMathPg) return sdSmpMathPg;
+      }
       // Prioritaskan materi Anuitas & Bunga Majemuk/Tunggal agar selalu menghasilkan soal hitungan keuangan yang sesuai
       const hasAnuitasOrBungaInd =
         indLower.includes('anuitas') ||
@@ -3095,6 +3123,7 @@ function buildDomainQuestionBlueprint(params: {
         type,
         variantIdx,
         indikator,
+        jenjang: resolvedJenjang,
       });
       if (mathExtraBp) return mathExtraBp;
     }
@@ -3140,6 +3169,7 @@ function buildDomainQuestionBlueprint(params: {
         type,
         variantIdx,
         indikator,
+        jenjang: resolvedJenjang,
       });
       if (calcBp) return calcBp;
     }
@@ -3242,6 +3272,7 @@ function buildDomainQuestionBlueprint(params: {
       type,
       variantIdx,
       indikator,
+      jenjang: resolvedJenjang,
     });
     if (calcNonPgBp) return calcNonPgBp;
   }
@@ -3431,27 +3462,37 @@ export function generateSmartDraftContentForQuestion(
   const nextRumusan = shouldRefreshStem ? blueprint.rumusan : q.rumusanSoal;
   let nextOpsiPg = { ...q.opsiPg };
   let nextKunciPg = q.kunciPg;
-  let nextUseOptionE = q.type === 'PG' ? true : q.useOptionE;
+  const resolvedJenjangForOpt = detectJenjangFromContext(
+    metadata.jenjang,
+    metadata.kelas,
+    metadata.fase
+  );
+  const defaultOptEForJenjang =
+    resolvedJenjangForOpt === 'SD' || resolvedJenjangForOpt === 'SMP' ? false : true;
+  let nextUseOptionE =
+    q.type === 'PG' ? (q.useOptionE ?? defaultOptEForJenjang) : q.useOptionE;
   let nextKunciSingkat = q.kunciSingkat;
   let nextKunciEsai = q.kunciEsai;
   let nextPairs = [...q.pasanganMenjodohkan];
 
-  // Pilihan jawaban PG WAJIB A - E (useOptionE = true)
+  // Pilihan jawaban PG menyesuaikan jenjang: A–D untuk SD/SMP (opsional E), A–E untuk SMA
   if (q.type === 'PG') {
-    nextUseOptionE = true;
+    const activePgKeys = (nextUseOptionE
+      ? PG_KEYS
+      : (['A', 'B', 'C', 'D'] as const));
     const needOptionsFill =
       replacePlaceholders &&
       isAutoDraftEligible &&
       (isPlaceholderOpsiPg(q.opsiPg) ||
         forceReplaceAutoDraft ||
         q.isAutoDraft === true ||
-        !q.opsiPg.E?.trim());
+        (nextUseOptionE && !q.opsiPg.E?.trim()));
 
     if (needOptionsFill && blueprint.correctOption && blueprint.distractors) {
-      const targetKey = PG_KEYS[subIdx % PG_KEYS.length];
+      const targetKey = activePgKeys[subIdx % activePgKeys.length];
       const filledOpsi: QuestionItem['opsiPg'] = { A: '', B: '', C: '', D: '', E: '' };
       let dIdx = 0;
-      for (const k of PG_KEYS) {
+      for (const k of activePgKeys) {
         if (k === targetKey) {
           filledOpsi[k] = blueprint.correctOption;
         } else {
@@ -3461,7 +3502,7 @@ export function generateSmartDraftContentForQuestion(
       }
       nextOpsiPg = filledOpsi;
       nextKunciPg = targetKey;
-    } else if (!nextOpsiPg.E?.trim()) {
+    } else if (nextUseOptionE && !nextOpsiPg.E?.trim()) {
       const isEng = isEnglishSubject(metadata.mataPelajaran);
       nextOpsiPg = {
         ...nextOpsiPg,
@@ -3471,6 +3512,11 @@ export function generateSmartDraftContentForQuestion(
             ? `Alternative perspective related to ${subtopic}`
             : `Penerapan konsep ${subtopic} pada ${babTitle}`),
       };
+    } else if (!nextUseOptionE) {
+      nextOpsiPg = { ...nextOpsiPg, E: '' };
+      if (nextKunciPg === 'E') {
+        nextKunciPg = 'D';
+      }
     }
   }
 
@@ -3828,13 +3874,21 @@ export function autoPopulateQuestionsForColumns(
     const shouldGenerateSmart = Boolean(
       options?.smartFillPlaceholders ||
         isAutoGeneratedDraftQuestion(syncedBaseQ) ||
-        (syncedBaseQ.type === 'PG' && !syncedBaseQ.useOptionE)
+        (syncedBaseQ.type === 'PG' && syncedBaseQ.useOptionE && !syncedBaseQ.opsiPg.E?.trim())
     );
 
     const forceRefreshDraft = Boolean(
       (options?.forceRefreshAutoDrafts || options?.refreshMetadataFields) &&
         isAutoGeneratedDraftQuestion(syncedBaseQ)
     );
+
+    const resolvedJenjangSync = detectJenjangFromContext(
+      metadata.jenjang,
+      metadata.kelas,
+      metadata.fase
+    );
+    const defaultOptESync =
+      resolvedJenjangSync === 'SD' || resolvedJenjangSync === 'SMP' ? false : true;
 
     const baseDraftRaw = shouldGenerateSmart
       ? generateSmartDraftContentForQuestion(
@@ -3848,7 +3902,10 @@ export function autoPopulateQuestionsForColumns(
       : {
           ...syncedBaseQ,
           tujuanPembelajaran: nextTp,
-          useOptionE: syncedBaseQ.type === 'PG' ? true : syncedBaseQ.useOptionE,
+          useOptionE:
+            syncedBaseQ.type === 'PG'
+              ? syncedBaseQ.useOptionE ?? defaultOptESync
+              : syncedBaseQ.useOptionE,
           sumberBuku:
             !q.manualFields?.sumberBuku &&
             (options?.refreshMetadataFields || !q.sumberBuku)

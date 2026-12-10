@@ -196,6 +196,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
             {metadata.penyusun}
           </p>
           <p className="mt-0.5 text-[11px] text-white/60 truncate max-w-[190px]">
+            {metadata.jenjang ? `${metadata.jenjang} · ` : ''}
             {metadata.mataPelajaran} · {metadata.fase}
           </p>
         </div>

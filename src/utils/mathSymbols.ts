@@ -167,7 +167,7 @@ export const MATH_SYMBOL_CATEGORIES: SymbolCategory[] = [
   },
   {
     id: 'rumus',
-    label: 'Template Rumus SMA',
+    label: 'Template Rumus Sekolah',
     items: [
       {
         label: 'x₁,₂ = (-b ± √(b² - 4ac)) / 2a',

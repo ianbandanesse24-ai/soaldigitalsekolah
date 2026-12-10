@@ -48,14 +48,14 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onLoginSuccess }) => {
         <div className="bg-[#525B67] px-6 py-8 text-white text-center relative">
           <div className="absolute top-3.5 right-3.5 bg-[#383F4A]/80 px-3 py-1 rounded-xl text-[11px] font-bold text-white flex items-center gap-1.5 border border-white/15">
             <Shield className="w-3.5 h-3.5 text-[#7BAE99]" />
-            <span>SMA Fase E &amp; F</span>
+            <span>SD · SMP · SMA</span>
           </div>
           <div className="w-16 h-16 bg-[#383F4A] rounded-2xl mx-auto flex items-center justify-center mb-3.5 shadow-lg border border-white/15">
             <BookOpen className="w-8 h-8 text-[#7BAE99]" />
           </div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Naskah Uji SMA</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight">Naskah Uji Sekolah</h1>
           <p className="text-white/80 text-xs mt-1">
-            Kurikulum Deep Learning &amp; CP Terbaru · SMAN 30 Maluku Tengah
+            Kurikulum Deep Learning &amp; CP Terbaru · SD, SMP &amp; SMA
           </p>
         </div>
 

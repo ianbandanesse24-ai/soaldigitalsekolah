@@ -964,13 +964,251 @@ function getBungaMajemukBlueprint(
 // 2. MATEMATIKA LAINNYA (PG TAMBAHAN + JAWABAN SINGKAT + MENJODOHKAN + ESAY)
 // ============================================================================
 
+function getSdSmpMathBlueprint(
+  focusText: string,
+  jenjang: string,
+  type: QuestionType,
+  variantIdx: number,
+  indikator?: string
+): CalculationBlueprint | null {
+  const isSd = jenjang.toUpperCase() === 'SD';
+  const isSmp = jenjang.toUpperCase() === 'SMP';
+  if (!isSd && !isSmp) return null;
+
+  if (type === 'PG') {
+    if (focusText.includes('kpk') || focusText.includes('fpb') || focusText.includes('kelipatan') || focusText.includes('faktor')) {
+      return pickByIndicator(
+        [
+          {
+            rumusan: 'Kelipatan Persekutuan Terkecil (KPK) dari bilangan 12 dan 18 adalah ....',
+            correctOption: '36',
+            distractors: ['6', '24', '54', '72'],
+            pembahasanHint: '12 = 2² × 3 dan 18 = 2 × 3², sehingga KPK = 2² × 3² = 36.',
+          },
+          {
+            rumusan: 'Faktor Persekutuan Terbesar (FPB) dari bilangan 24 dan 36 adalah ....',
+            correctOption: '12',
+            distractors: ['6', '8', '18', '72'],
+            pembahasanHint: '24 = 2³ × 3 dan 36 = 2² × 3², sehingga FPB = 2² × 3 = 12.',
+          },
+          {
+            rumusan: 'Lampu A menyala setiap 6 detik dan lampu B menyala setiap 8 detik. Jika keduanya menyala bersama pada pukul 08.00, kedua lampu menyala bersama lagi setelah ....',
+            correctOption: '24 detik',
+            distractors: ['12 detik', '14 detik', '36 detik', '48 detik'],
+            pembahasanHint: 'KPK dari 6 dan 8 adalah 24 detik.',
+          },
+        ],
+        variantIdx,
+        indikator
+      );
+    }
+
+    if (focusText.includes('pecahan') || focusText.includes('desimal') || focusText.includes('persen')) {
+      return pickByIndicator(
+        [
+          {
+            rumusan: 'Hasil penjumlahan pecahan ½ + ¼ adalah ....',
+            correctOption: '¾',
+            distractors: ['2/6', '⅔', '1/8', '5/4'],
+            pembahasanHint: '½ = 2/4, sehingga 2/4 + ¼ = ¾.',
+          },
+          {
+            rumusan: 'Bentuk paling sederhana dari pecahan 18/24 adalah ....',
+            correctOption: '¾',
+            distractors: ['⅔', '4/6', '6/8', '9/12'],
+            pembahasanHint: 'Pembilang dan penyebut dibagi FPB(18, 24) = 6 → ¾.',
+          },
+          {
+            rumusan: 'Sebanyak 25% dari 80 siswa kelas V gemar membaca buku sains. Banyak siswa yang gemar membaca buku sains adalah ....',
+            correctOption: '20 siswa',
+            distractors: ['15 siswa', '25 siswa', '30 siswa', '40 siswa'],
+            pembahasanHint: '25% × 80 = ¼ × 80 = 20 siswa.',
+          },
+        ],
+        variantIdx,
+        indikator
+      );
+    }
+
+    if (isSd && (focusText.includes('kubus') || focusText.includes('balok') || focusText.includes('volume'))) {
+      return pickByIndicator(
+        [
+          {
+            rumusan: 'Sebuah kubus memiliki panjang rusuk 5 cm. Volume kubus tersebut adalah ....',
+            correctOption: '125 cm³',
+            distractors: ['25 cm³', '75 cm³', '150 cm³', '250 cm³'],
+            pembahasanHint: 'Volume kubus = s × s × s = 5 × 5 × 5 = 125 cm³.',
+          },
+          {
+            rumusan: 'Sebuah akuarium berbentuk balok berukuran panjang 20 cm, lebar 10 cm, dan tinggi 12 cm. Volume akuarium tersebut adalah ....',
+            correctOption: '2.400 cm³',
+            distractors: ['420 cm³', '1.200 cm³', '2.000 cm³', '4.800 cm³'],
+            pembahasanHint: 'Volume balok = p × l × t = 20 × 10 × 12 = 2.400 cm³.',
+          },
+        ],
+        variantIdx,
+        indikator
+      );
+    }
+
+    if (isSmp && (focusText.includes('pythagoras') || focusText.includes('segitiga'))) {
+      return pickByIndicator(
+        [
+          {
+            rumusan: 'Sebuah segitiga siku-siku memiliki panjang sisi penyiku 6 cm dan 8 cm. Panjang sisi miring (hipotenusa) segitiga tersebut adalah ....',
+            correctOption: '10 cm',
+            distractors: ['12 cm', '14 cm', '16 cm', '20 cm'],
+            pembahasanHint: 'c = √(6² + 8²) = √(36 + 64) = √100 = 10 cm.',
+          },
+          {
+            rumusan: 'Tangga sepanjang 13 m bersandar pada dinding dengan jarak ujung bawah tangga ke dinding 5 m. Tinggi ujung atas tangga dari lantai adalah ....',
+            correctOption: '12 m',
+            distractors: ['8 m', '9 m', '10 m', '18 m'],
+            pembahasanHint: 't = √(13² − 5²) = √(169 − 25) = √144 = 12 m.',
+          },
+        ],
+        variantIdx,
+        indikator
+      );
+    }
+
+    if (isSmp && (focusText.includes('spldv') || focusText.includes('dua variabel'))) {
+      return pickByIndicator(
+        [
+          {
+            rumusan: 'Diketahui sistem persamaan x + y = 10 dan x − y = 4. Nilai x dan y berturut-turut adalah ....',
+            correctOption: 'x = 7 dan y = 3',
+            distractors: ['x = 6 dan y = 4', 'x = 8 dan y = 2', 'x = 3 dan y = 7', 'x = 5 dan y = 5'],
+            pembahasanHint: 'Jumlahkan kedua persamaan: 2x = 14 → x = 7, lalu y = 10 − 7 = 3.',
+          },
+          {
+            rumusan: 'Harga 2 buku dan 1 pensil Rp11.000, sedangkan harga 1 buku dan 1 pensil Rp7.000. Harga 1 buku tulis adalah ....',
+            correctOption: 'Rp4.000',
+            distractors: ['Rp3.000', 'Rp3.500', 'Rp4.500', 'Rp5.000'],
+            pembahasanHint: '(2b + p) − (b + p) = 11.000 − 7.000 → b = Rp4.000.',
+          },
+        ],
+        variantIdx,
+        indikator
+      );
+    }
+
+    if (isSd) {
+      return pickByIndicator(
+        [
+          {
+            rumusan: 'Hasil perhitungan dari 45 + 37 − 18 adalah ....',
+            correctOption: '64',
+            distractors: ['54', '60', '72', '82'],
+            pembahasanHint: '45 + 37 = 82, kemudian 82 − 18 = 64.',
+          },
+          {
+            rumusan: 'Sebuah persegi memiliki panjang sisi 9 cm. Luas persegi tersebut adalah ....',
+            correctOption: '81 cm²',
+            distractors: ['18 cm²', '36 cm²', '72 cm²', '90 cm²'],
+            pembahasanHint: 'Luas persegi = s × s = 9 × 9 = 81 cm².',
+          },
+          {
+            rumusan: 'Ibu membeli 4 bungkus roti, setiap bungkus berisi 12 potong roti. Jumlah seluruh roti yang dibeli Ibu adalah ....',
+            correctOption: '48 potong',
+            distractors: ['16 potong', '36 potong', '52 potong', '60 potong'],
+            pembahasanHint: '4 × 12 = 48 potong roti.',
+          },
+          {
+            rumusan: 'Nilai rata-rata dari data 6, 8, 7, 9, dan 10 adalah ....',
+            correctOption: '8',
+            distractors: ['7', '7,5', '8,5', '9'],
+            pembahasanHint: '(6 + 8 + 7 + 9 + 10) ÷ 5 = 40 ÷ 5 = 8.',
+          },
+        ],
+        variantIdx,
+        indikator
+      );
+    }
+
+    return null;
+  }
+
+  if (type === 'JAWABAN_SINGKAT') {
+    if (isSd) {
+      return pickByIndicator(
+        [
+          { rumusan: 'Berapakah hasil dari 36 + 24 ÷ 4?', kunciSingkat: '42', pembahasanHint: 'Dahulukan pembagian: 24 ÷ 4 = 6, lalu 36 + 6 = 42.' },
+          { rumusan: 'Tentukan Kelipatan Persekutuan Terkecil (KPK) dari 8 dan 12!', kunciSingkat: '24', pembahasanHint: 'Kelipatan 8: 8, 16, 24; kelipatan 12: 12, 24 → KPK = 24.' },
+          { rumusan: 'Sebuah persegi panjang mempunyai panjang 12 cm dan lebar 5 cm. Berapakah luasnya dalam cm²?', kunciSingkat: '60 cm²', pembahasanHint: 'Luas = 12 × 5 = 60 cm².' },
+          { rumusan: 'Ubahlah pecahan ¾ menjadi bentuk persen!', kunciSingkat: '75%', pembahasanHint: '¾ × 100% = 75%.' },
+        ],
+        variantIdx,
+        indikator
+      );
+    }
+    return pickByIndicator(
+      [
+        { rumusan: 'Sebuah segitiga siku-siku memiliki sisi penyiku 9 cm dan 12 cm. Berapakah panjang sisi miringnya?', kunciSingkat: '15 cm', pembahasanHint: '√(9² + 12²) = √225 = 15 cm.' },
+        { rumusan: 'Jika 3x − 5 = 16, berapakah nilai x?', kunciSingkat: '7', pembahasanHint: '3x = 21 → x = 7.' },
+        { rumusan: 'Harga sebuah tas Rp200.000 didiskon 15%. Berapakah besar potongan harganya?', kunciSingkat: 'Rp30.000', pembahasanHint: '15% × 200.000 = Rp30.000.' },
+      ],
+      variantIdx,
+      indikator
+    );
+  }
+
+  if (type === 'MENJODOHKAN') {
+    return isSd
+      ? {
+          rumusan: 'Pasangkanlah soal hitungan di kolom kiri dengan jawaban yang tepat di kolom kanan!',
+          pairs: [
+            { premise: '15 × 4', match: '60' },
+            { premise: 'FPB dari 12 dan 18', match: '6' },
+            { premise: 'Luas persegi sisi 7 cm', match: '49 cm²' },
+          ],
+          pembahasanHint: '15×4=60; FPB(12,18)=6; 7×7=49 cm².',
+        }
+      : {
+          rumusan: 'Pasangkanlah persoalan matematika di kolom kiri dengan hasil yang benar di kolom kanan!',
+          pairs: [
+            { premise: 'Sisi miring segitiga siku-siku (3 cm, 4 cm)', match: '5 cm' },
+            { premise: 'Penyelesaian dari 2x + 3 = 15', match: 'x = 6' },
+            { premise: 'Diskon 20% dari Rp150.000', match: 'Rp30.000' },
+          ],
+          pembahasanHint: '√(3²+4²)=5; 2x=12→6; 20%×150.000=30.000.',
+        };
+  }
+
+  // ESAY
+  return isSd
+    ? {
+        rumusan: 'Ani memiliki 24 permen stroberi dan 36 permen cokelat yang akan dimasukkan ke dalam beberapa kantong plastik sama banyak. Tentukan jumlah kantong plastik terbanyak yang dibutuhkan dan isi setiap kantongnya!',
+        kunciEsaiSteps: [
+          'Menentukan faktorisasi prima 24 = 2³ × 3 dan 36 = 2² × 3²',
+          'Menghitung FPB(24, 36) = 2² × 3 = 12 kantong plastik',
+          'Menghitung isi tiap kantong: 2 permen stroberi dan 3 permen cokelat',
+        ],
+        pembahasanHint: 'FPB(24, 36) = 12 kantong; tiap kantong berisi 2 stroberi dan 3 cokelat.',
+      }
+    : {
+        rumusan: 'Harga 3 buku tulis dan 2 pensil adalah Rp22.000, sedangkan harga 2 buku tulis dan 1 pensil adalah Rp14.000. Tentukan harga masing-masing 1 buku tulis dan 1 pensil beserta langkah penyelesaiannya!',
+        kunciEsaiSteps: [
+          'Membuat model SPLDV: 3b + 2p = 22.000 dan 2b + p = 14.000',
+          'Melakukan eliminasi/substitusi: p = 14.000 − 2b → 3b + 2(14.000 − 2b) = 22.000 → b = Rp6.000',
+          'Menentukan harga pensil: p = 14.000 − 12.000 = Rp2.000',
+        ],
+        pembahasanHint: 'Harga 1 buku tulis = Rp6.000 dan 1 pensil = Rp2.000.',
+      };
+}
+
 function getMathExtraPgBlueprint(
   focusText: string,
   subtopic: string,
   tier: QuestionTier,
   variantIdx: number,
-  indikator?: string
+  indikator?: string,
+  jenjang?: string
 ): CalculationBlueprint | null {
+  if (jenjang === 'SD' || jenjang === 'SMP') {
+    const sdSmpBp = getSdSmpMathBlueprint(focusText, jenjang, 'PG', variantIdx, indikator);
+    if (sdSmpBp) return sdSmpBp;
+  }
   if (
     focusText.includes('dimensi tiga') ||
     focusText.includes('geometri ruang') ||
@@ -1452,8 +1690,13 @@ function getMathNonPgBlueprint(
   subtopic: string,
   type: QuestionType,
   variantIdx: number,
-  indikator?: string
+  indikator?: string,
+  jenjang?: string
 ): CalculationBlueprint {
+  if (jenjang === 'SD' || jenjang === 'SMP') {
+    const sdSmpBp = getSdSmpMathBlueprint(focusText, jenjang, type, variantIdx, indikator);
+    if (sdSmpBp) return sdSmpBp;
+  }
   // Jawaban Singkat Hitungan Matematika
   if (type === 'JAWABAN_SINGKAT') {
     if (
@@ -2656,13 +2899,19 @@ export function buildCalculationBlueprint(params: {
   type: QuestionType;
   variantIdx: number;
   indikator?: string;
+  jenjang?: string;
 }): CalculationBlueprint | null {
-  const { domain, babTitle, scope, subtopic, tier, type, variantIdx, indikator } = params;
+  const { domain, babTitle, scope, subtopic, tier, type, variantIdx, indikator, jenjang } = params;
   const subLower = subtopic.toLowerCase();
   const indLower = (indikator || '').toLowerCase();
   const focusText = `${indLower} ${subLower} ${babTitle} ${scope}`.toLowerCase();
 
   if (domain === 'MATEMATIKA') {
+    if (jenjang === 'SD' || jenjang === 'SMP') {
+      const sdSmpDirect = getSdSmpMathBlueprint(focusText, jenjang, type, variantIdx, indikator);
+      if (sdSmpDirect) return sdSmpDirect;
+    }
+
     const indHasAnuitas =
       indLower.includes('anuitas') ||
       indLower.includes('angsuran') ||
@@ -2719,9 +2968,9 @@ export function buildCalculationBlueprint(params: {
     }
 
     if (type !== 'PG') {
-      return getMathNonPgBlueprint(focusText, subtopic, type, variantIdx, indikator);
+      return getMathNonPgBlueprint(focusText, subtopic, type, variantIdx, indikator, jenjang);
     }
-    return getMathExtraPgBlueprint(focusText, subtopic, tier, variantIdx, indikator);
+    return getMathExtraPgBlueprint(focusText, subtopic, tier, variantIdx, indikator, jenjang);
   }
 
   if (domain === 'FISIKA') {

@@ -1,4 +1,28 @@
 import { BabMateriConfig } from '../types/exam';
+import {
+  detectJenjangFromContext,
+  EducationJenjang,
+  faseFromSdGrade,
+  getSdSubjectElements,
+  getSdSubjectMeta,
+  getSmpSubjectElements,
+  getSmpSubjectMeta,
+  JenjangSubjectDef,
+  normalizeSdGrade,
+  normalizeSmpGrade,
+  SD_SUBJECT_CATALOG,
+  SMP_SUBJECT_CATALOG,
+} from './sdSmpCpReferences';
+
+export {
+  detectJenjangFromContext,
+  faseFromSdGrade,
+  normalizeSdGrade,
+  normalizeSmpGrade,
+  SD_SUBJECT_CATALOG,
+  SMP_SUBJECT_CATALOG,
+};
+export type { EducationJenjang, JenjangSubjectDef };
 
 export type CpRegulationCode = 'CP_046_2025' | 'CP_020_2026';
 
@@ -25,11 +49,12 @@ export interface CpElementReference {
 }
 
 export interface CpAnalysisResult {
+  jenjang: EducationJenjang;
   regulationCode: CpRegulationCode;
   regulationShort: string;
   regulationFull: string;
   kategoriMapel: 'Mata Pelajaran Umum' | 'Pendidikan Agama dan Budi Pekerti';
-  smaGroup: SmaSubjectGroup;
+  smaGroup: string;
   smaKind: 'UMUM' | 'PILIHAN' | 'AGAMA';
   summary: string;
   elements: CpElementReference[];
@@ -41,12 +66,12 @@ export const CP_REGULATIONS: Record<
 > = {
   CP_046_2025: {
     short: 'CP 046 Tahun 2025',
-    full: 'Keputusan Kepala BSKAP No. 046/H/KR/2025 (Mata Pelajaran Umum & Pilihan SMA)',
+    full: 'Keputusan Kepala BSKAP No. 046/H/KR/2025 (Mata Pelajaran Umum & Pilihan SD, SMP, SMA)',
     year: '2025',
   },
   CP_020_2026: {
     short: 'CP 020 Tahun 2026',
-    full: 'Keputusan Kepala BKPDM No. 020 Tahun 2026 (Pendidikan Agama & Budi Pekerti SMA)',
+    full: 'Keputusan Kepala BKPDM No. 020 Tahun 2026 (Pendidikan Agama & Budi Pekerti SD, SMP, SMA)',
     year: '2026',
   },
 };
@@ -1955,16 +1980,95 @@ function getGeneralOrElectiveSmaElements(
   ];
 }
 
+export function getSubjectCatalogForJenjang(
+  jenjang: EducationJenjang
+): JenjangSubjectDef[] {
+  if (jenjang === 'SD') return SD_SUBJECT_CATALOG;
+  if (jenjang === 'SMP') return SMP_SUBJECT_CATALOG;
+  return SMA_SUBJECT_CATALOG;
+}
+
+export function getSubjectGroupsForJenjang(jenjang: EducationJenjang): string[] {
+  if (jenjang === 'SD') {
+    return [
+      'Mapel Wajib SD',
+      'Pendidikan Agama & Budi Pekerti SD',
+      'Mapel Pilihan / Muatan Lokal SD',
+    ];
+  }
+  if (jenjang === 'SMP') {
+    return [
+      'Mapel Wajib SMP',
+      'Pendidikan Agama & Budi Pekerti SMP',
+      'Seni & Prakarya SMP',
+      'Muatan Lokal SMP',
+    ];
+  }
+  return [
+    'Mapel Umum SMA',
+    'Pendidikan Agama & Budi Pekerti',
+    'Mapel Dasar Fase E (Kelas X)',
+    'Mapel Pilihan — MIPA',
+    'Mapel Pilihan — IPS',
+    'Mapel Pilihan — Bahasa & Budaya',
+    'Mapel Pilihan — Prakarya & Vokasi',
+  ];
+}
+
 export function analyzeCpForSubjectAndPhase(
   mataPelajaran: string,
   fase: string,
-  kelas?: string
+  kelas?: string,
+  jenjang?: string
 ): CpAnalysisResult {
   const isAgama = isAgamaBudiPekertiSubject(mataPelajaran);
   const regulationCode: CpRegulationCode = isAgama
     ? 'CP_020_2026'
     : 'CP_046_2025';
   const reg = CP_REGULATIONS[regulationCode];
+  const resolvedJenjang = detectJenjangFromContext(jenjang, kelas, fase);
+
+  if (resolvedJenjang === 'SD') {
+    const sdGrade = normalizeSdGrade(kelas, fase);
+    const sdFase = faseFromSdGrade(sdGrade);
+    const sdMeta = getSdSubjectMeta(mataPelajaran);
+    const phaseDisplay = `${sdFase} (Kelas ${sdGrade} SD)`;
+    const elements = getSdSubjectElements(mataPelajaran, sdGrade, sdFase, isAgama);
+    return {
+      jenjang: 'SD',
+      regulationCode,
+      regulationShort: reg.short,
+      regulationFull: reg.full,
+      kategoriMapel: isAgama
+        ? 'Pendidikan Agama dan Budi Pekerti'
+        : 'Mata Pelajaran Umum',
+      smaGroup: sdMeta.group,
+      smaKind: sdMeta.kind,
+      summary: `Mata pelajaran ${mataPelajaran} (${sdMeta.group}) mengacu pada ${reg.full} untuk ${phaseDisplay} sebagai dasar pemetaan elemen, bab, lingkup materi, dan indikator asesmen jenjang SD.`,
+      elements,
+    };
+  }
+
+  if (resolvedJenjang === 'SMP') {
+    const smpGrade = normalizeSmpGrade(kelas);
+    const smpMeta = getSmpSubjectMeta(mataPelajaran);
+    const phaseDisplay = `Fase D (Kelas ${smpGrade} SMP)`;
+    const elements = getSmpSubjectElements(mataPelajaran, smpGrade, isAgama);
+    return {
+      jenjang: 'SMP',
+      regulationCode,
+      regulationShort: reg.short,
+      regulationFull: reg.full,
+      kategoriMapel: isAgama
+        ? 'Pendidikan Agama dan Budi Pekerti'
+        : 'Mata Pelajaran Umum',
+      smaGroup: smpMeta.group,
+      smaKind: smpMeta.kind,
+      summary: `Mata pelajaran ${mataPelajaran} (${smpMeta.group}) mengacu pada ${reg.full} untuk ${phaseDisplay} sebagai dasar pemetaan elemen, bab, lingkup materi, dan indikator asesmen jenjang SMP.`,
+      elements,
+    };
+  }
+
   const grade = normalizeSmaGrade(kelas, fase);
   const smaPhase = normalizeSmaPhase(fase, kelas);
   const smaMeta = getSmaSubjectMeta(mataPelajaran);
@@ -1980,6 +2084,7 @@ export function analyzeCpForSubjectAndPhase(
     : getGeneralOrElectiveSmaElements(mataPelajaran, smaPhase, grade);
 
   return {
+    jenjang: 'SMA',
     regulationCode,
     regulationShort: reg.short,
     regulationFull: reg.full,
@@ -1990,7 +2095,7 @@ export function analyzeCpForSubjectAndPhase(
     smaKind: smaMeta.kind,
     summary: isAgama
       ? `Mata pelajaran ${mataPelajaran} (${smaMeta.group}) mengacu pada ${reg.full} untuk ${phaseDisplay} dengan pemisahan tegas capaian pembelajaran, bab, dan lingkup materi antar kelas.`
-      : `Mata pelajaran ${mataPelajaran} (${smaMeta.group}) mengacu pada ${reg.full} untuk ${phaseDisplay} sebagai dasar pemetaan elemen, bab, lingkup materi, dan indikator asesmen SMA yang terpisah antara Kelas XI dan XII.`,
+      : `Mata pelajaran ${mataPelajaran} (${smaMeta.group}) mengacu pada ${reg.full} untuk ${phaseDisplay} sebagai dasar pemetaan elemen, bab, lingkup materi, dan indikator asesmen SMA.`,
     elements,
   };
 }
@@ -2045,29 +2150,29 @@ export function cleanTujuanPembelajaranText(tp: string): string {
     )
     .replace(/\s*(?:pada|dalam)\s+materi\s+bab\s+\d+[^.,;!?)]*/gi, '')
     // 1. Hilangkan akhiran kurung regulasi seperti (Fase E · CP 046 Tahun 2025), (CP 046 Tahun 2025), (Fase F · CP 020/2026), dsb.
-    .replace(/\s*\((?:fase\s+[ef]\s*[·,/|-]\s*)?cp\s*\d+[^)]*\)/gi, '')
+    .replace(/\s*\((?:fase\s+[a-f]\s*[·,/|-]\s*)?cp\s*\d+[^)]*\)/gi, '')
     // 2. Hilangkan frasa "... pada mata pelajaran [Nama Mapel] (Fase ...)" atau "... pada [Nama Mapel] (Fase ...)"
     .replace(
-      /\s*(?:pada|dalam)\s+(?:mata\s+pelajaran\s+)?[a-z0-9\s/&—–,-]*\((?:fase\s+[ef]|cp\s*\d+)[^)]*\)/gi,
+      /\s*(?:pada|dalam)\s+(?:mata\s+pelajaran\s+)?[a-z0-9\s/&—–,-]*\((?:fase\s+[a-f]|cp\s*\d+)[^)]*\)/gi,
       ''
     )
     // 3. Hilangkan "... mata pelajaran [Nama Mapel] (Fase ...)" tanpa kata depan
     .replace(
-      /\s*mata\s+pelajaran\s+[a-z0-9\s/&—–,-]*\((?:fase\s+[ef]|cp\s*\d+)[^)]*\)/gi,
+      /\s*mata\s+pelajaran\s+[a-z0-9\s/&—–,-]*\((?:fase\s+[a-f]|cp\s*\d+)[^)]*\)/gi,
       ''
     )
-    // 4. Hilangkan "... pada mata pelajaran [Nama Mapel]" atau "mata pelajaran [Nama Mapel] Fase E/F ..."
+    // 4. Hilangkan "... pada mata pelajaran [Nama Mapel]" atau "mata pelajaran [Nama Mapel] Fase A-F ..."
     .replace(
-      /\s*(?:pada\s+)?mata\s+pelajaran\s+[a-z0-9\s/&—–,-]+?(?:fase\s+[ef][^.,;!?]*)?(?=[.,!?]|$)/gi,
+      /\s*(?:pada\s+)?mata\s+pelajaran\s+[a-z0-9\s/&—–,-]+?(?:fase\s+[a-f][^.,;!?]*)?(?=[.,!?]|$)/gi,
       ''
     )
     // 5. Hilangkan frasa "selaras capaian: ..." bila mengandung CP regulasi atau meta teks
     .replace(/\s*selaras\s+capaian\s*:[^.!?]+(?=[.!?]|$)/gi, '')
     // 6. Hilangkan "sesuai CP 046..." / "CP 046 Tahun 2025" / "CP 020..."
     .replace(/\s*(?:sesuai|berdasarkan)?\s*cp\s*\d{3}[^.,;!?)]*(?=[.,;!?)]|$)/gi, '')
-    // 7. Hilangkan "(Fase E)" / "(Fase F)" / "Fase E" / "Fase F" jika masih tersisa
-    .replace(/\s*\(\s*fase\s+[ef]\s*\)/gi, '')
-    .replace(/\s*\bfase\s+[ef]\b/gi, '')
+    // 7. Hilangkan "(Fase A-F)" / "Fase A-F" jika masih tersisa
+    .replace(/\s*\(\s*fase\s+[a-f]\s*\)/gi, '')
+    .replace(/\s*\bfase\s+[a-f]\b/gi, '')
     // 8. Rapikan spasi dan tanda baca
     .replace(/^\s*[,.:–-]+\s*/, '')
     .replace(/\s+([.,!?])/g, '$1')
@@ -2175,7 +2280,7 @@ export function buildBabListFromCpAnalysis(
   currentBabList: BabMateriConfig[],
   mataPelajaran = '',
   fase = 'Fase E',
-  kelas?: string
+  _kelas?: string
 ): BabMateriConfig[] {
   const totalExistingSoal = currentBabList.reduce(
     (sum, b) => sum + Math.max(0, Number(b.jumlahSoal) || 0),
@@ -2191,7 +2296,8 @@ export function buildBabListFromCpAnalysis(
   return elements.map((el, idx) => {
     const soalForThisBab = base + (remainder > 0 ? 1 : 0);
     if (remainder > 0) remainder--;
-    const effectiveSubject = mataPelajaran || analysis.smaGroup || 'Mata Pelajaran SMA';
+    const effectiveSubject =
+      mataPelajaran || analysis.smaGroup || `Mata Pelajaran ${analysis.jenjang || 'Sekolah'}`;
     return {
       id: `bab_${idx + 1}`,
       namaBab: el.namaBab,

@@ -1,5 +1,7 @@
 import { ExamMetadata, QuestionItem, QuestionTier } from '../types/exam';
 import { isEnglishSubject } from './englishBlueprints';
+import { detectJenjangFromContext } from '../data/cpReferences';
+import { defaultUseOptionEForJenjang } from '../data/defaultExamData';
 
 const STOP_WORDS = new Set([
   'yang', 'dan', 'di', 'ke', 'dari', 'pada', 'dalam', 'untuk', 'dengan', 'adalah',
@@ -306,7 +308,19 @@ function buildDistinctAngleQuestion(
 
     const pool = isEng ? anglesEn : anglesId;
     const rumusanSoal = pool[Math.abs(angleIdx) % pool.length];
-    const keys: ('A' | 'B' | 'C' | 'D' | 'E')[] = ['A', 'B', 'C', 'D', 'E'];
+    const resolvedJenjang = detectJenjangFromContext(
+      metadata.jenjang,
+      metadata.kelas,
+      metadata.fase
+    );
+    const useOptE =
+      q.useOptionE !== undefined
+        ? Boolean(q.useOptionE)
+        : defaultUseOptionEForJenjang(resolvedJenjang);
+    const keys: ('A' | 'B' | 'C' | 'D' | 'E')[] = useOptE
+      ? ['A', 'B', 'C', 'D', 'E']
+      : ['A', 'B', 'C', 'D'];
+    const choiceRangeLabel = useOptE ? 'A–E' : 'A–D';
     const targetKey = keys[Math.abs(q.nomor + angleIdx) % keys.length];
 
     const correct = isEng
@@ -340,14 +354,14 @@ function buildDistinctAngleQuestion(
     return {
       ...q,
       rumusanSoal,
-      useOptionE: true,
+      useOptionE: useOptE,
       opsiPg,
       kunciPg: targetKey,
       indikator: q.manualFields?.indikator
         ? q.indikator
         : isEng
-        ? `Presented with ${scenario} regarding ${focusTopic}, students can determine the most accurate analytical solution through options A–E correctly.`
-        : `Disajikan konteks ${scenario} terkait ${focusTopic} (${babTitle}), peserta didik dapat menentukan analisis atau solusi yang paling tepat melalui pilihan A–E dengan benar.`,
+        ? `Presented with ${scenario} regarding ${focusTopic}, students can determine the most accurate analytical solution through options ${choiceRangeLabel} correctly.`
+        : `Disajikan konteks ${scenario} terkait ${focusTopic} (${babTitle}), peserta didik dapat menentukan analisis atau solusi yang paling tepat melalui pilihan ${choiceRangeLabel} dengan benar.`,
       pembahasan: isEng
         ? `Evaluating ${focusTopic} in ${scenario} requires linking evidence coherently to ${altTopic} (${tier}). Final answer: ${targetKey}.`
         : `Pada konteks ${scenario}, analisis ${focusTopic} harus mempertimbangkan keterkaitannya dengan ${altTopic} secara konsisten (${tier}). Hasil akhir: ${targetKey}.`,

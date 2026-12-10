@@ -5,7 +5,12 @@ import {
   ReferenceColumnDef,
   UploadedFormatAcuan,
 } from '../types/exam';
-import { SMA_SUBJECT_CATALOG } from '../data/cpReferences';
+import {
+  SD_SUBJECT_CATALOG,
+  SMA_SUBJECT_CATALOG,
+  SMP_SUBJECT_CATALOG,
+  EducationJenjang,
+} from '../data/cpReferences';
 import { normalizeCustomFieldKey } from './autoFillAcuan';
 import { convertAsciiMathToUnicode } from './mathSymbols';
 
@@ -156,14 +161,24 @@ function isPlaceholderValue(val: string): boolean {
   return false;
 }
 
-function matchCatalogSubject(rawSubject: string): string | undefined {
+function matchCatalogSubject(
+  rawSubject: string,
+  jenjangHint?: EducationJenjang
+): string | undefined {
   const normalized = rawSubject.toLowerCase().replace(/\s+/g, ' ').trim();
   if (!normalized || normalized.length < 3) return undefined;
-  const exact = SMA_SUBJECT_CATALOG.find(
+  const preferredCatalog =
+    jenjangHint === 'SD'
+      ? [...SD_SUBJECT_CATALOG, ...SMP_SUBJECT_CATALOG, ...SMA_SUBJECT_CATALOG]
+      : jenjangHint === 'SMP'
+      ? [...SMP_SUBJECT_CATALOG, ...SD_SUBJECT_CATALOG, ...SMA_SUBJECT_CATALOG]
+      : [...SMA_SUBJECT_CATALOG, ...SMP_SUBJECT_CATALOG, ...SD_SUBJECT_CATALOG];
+
+  const exact = preferredCatalog.find(
     (s) => s.name.toLowerCase() === normalized
   );
   if (exact) return exact.name;
-  const partial = SMA_SUBJECT_CATALOG.find(
+  const partial = preferredCatalog.find(
     (s) =>
       normalized.includes(s.name.toLowerCase()) ||
       s.name.toLowerCase().includes(normalized)
@@ -171,24 +186,63 @@ function matchCatalogSubject(rawSubject: string): string | undefined {
   return partial?.name;
 }
 
-function matchSmaKelasAndFase(
+function matchKelasAndFase(
   rawText: string
-): { kelas?: string; fase?: string } | undefined {
+): { kelas?: string; fase?: string; jenjang?: EducationJenjang } | undefined {
   const low = rawText.toLowerCase();
   if (/\bxii\b|\b12\b/.test(low)) {
-    return { kelas: 'Kelas XII (12)', fase: 'Fase F' };
+    return { kelas: 'Kelas XII (12)', fase: 'Fase F', jenjang: 'SMA' };
   }
   if (/\bxi\b|\b11\b/.test(low)) {
-    return { kelas: 'Kelas XI (11)', fase: 'Fase F' };
+    return { kelas: 'Kelas XI (11)', fase: 'Fase F', jenjang: 'SMA' };
   }
   if (/\bx\b|\b10\b/.test(low)) {
-    return { kelas: 'Kelas X (10)', fase: 'Fase E' };
+    return { kelas: 'Kelas X (10)', fase: 'Fase E', jenjang: 'SMA' };
+  }
+  if (/\bix\b|\b9\b/.test(low)) {
+    return { kelas: 'Kelas IX (9)', fase: 'Fase D', jenjang: 'SMP' };
+  }
+  if (/\bviii\b|\b8\b/.test(low)) {
+    return { kelas: 'Kelas VIII (8)', fase: 'Fase D', jenjang: 'SMP' };
+  }
+  if (/\bvii\b|\b7\b/.test(low)) {
+    return { kelas: 'Kelas VII (7)', fase: 'Fase D', jenjang: 'SMP' };
+  }
+  if (/\bvi\b|\b6\b/.test(low)) {
+    return { kelas: 'Kelas VI (6)', fase: 'Fase C', jenjang: 'SD' };
+  }
+  if (/\bv\b|\b5\b/.test(low)) {
+    return { kelas: 'Kelas V (5)', fase: 'Fase C', jenjang: 'SD' };
+  }
+  if (/\biv\b|\b4\b/.test(low)) {
+    return { kelas: 'Kelas IV (4)', fase: 'Fase B', jenjang: 'SD' };
+  }
+  if (/\biii\b|\b3\b/.test(low)) {
+    return { kelas: 'Kelas III (3)', fase: 'Fase B', jenjang: 'SD' };
+  }
+  if (/\bii\b|\b2\b/.test(low)) {
+    return { kelas: 'Kelas II (2)', fase: 'Fase A', jenjang: 'SD' };
+  }
+  if (/\bi\b|\b1\b/.test(low)) {
+    return { kelas: 'Kelas I (1)', fase: 'Fase A', jenjang: 'SD' };
   }
   if (low.includes('fase f')) {
-    return { kelas: 'Kelas XI (11)', fase: 'Fase F' };
+    return { kelas: 'Kelas XI (11)', fase: 'Fase F', jenjang: 'SMA' };
   }
   if (low.includes('fase e')) {
-    return { kelas: 'Kelas X (10)', fase: 'Fase E' };
+    return { kelas: 'Kelas X (10)', fase: 'Fase E', jenjang: 'SMA' };
+  }
+  if (low.includes('fase d')) {
+    return { kelas: 'Kelas VII (7)', fase: 'Fase D', jenjang: 'SMP' };
+  }
+  if (low.includes('fase c')) {
+    return { kelas: 'Kelas V (5)', fase: 'Fase C', jenjang: 'SD' };
+  }
+  if (low.includes('fase b')) {
+    return { kelas: 'Kelas IV (4)', fase: 'Fase B', jenjang: 'SD' };
+  }
+  if (low.includes('fase a')) {
+    return { kelas: 'Kelas I (1)', fase: 'Fase A', jenjang: 'SD' };
   }
   return undefined;
 }
@@ -253,17 +307,26 @@ function extractMetadataFromKeyValuePairs(
       (label.includes('mata pelajaran') || label === 'mapel') &&
       !meta.mataPelajaran
     ) {
-      const matchedSubject = matchCatalogSubject(rawVal);
+      const matchedSubject = matchCatalogSubject(
+        rawVal,
+        meta.jenjang as EducationJenjang | undefined
+      );
       if (matchedSubject) {
         meta.mataPelajaran = matchedSubject;
       }
+    } else if (label.includes('jenjang') && !meta.jenjang) {
+      const low = rawVal.toLowerCase();
+      if (/\bsd\b|\bmi\b|sekolah dasar/.test(low)) meta.jenjang = 'SD';
+      else if (/\bsmp\b|\bmts\b|sekolah menengah pertama/.test(low)) meta.jenjang = 'SMP';
+      else if (/\bsma\b|\bma\b|\bsmk\b|sekolah menengah atas/.test(low)) meta.jenjang = 'SMA';
     } else if (
       (label.includes('kelas') || label.includes('fase')) &&
       !meta.kelas
     ) {
-      const matchedGrade = matchSmaKelasAndFase(rawVal);
+      const matchedGrade = matchKelasAndFase(rawVal);
       if (matchedGrade?.kelas) meta.kelas = matchedGrade.kelas;
       if (matchedGrade?.fase) meta.fase = matchedGrade.fase;
+      if (matchedGrade?.jenjang && !meta.jenjang) meta.jenjang = matchedGrade.jenjang;
     }
   }
 

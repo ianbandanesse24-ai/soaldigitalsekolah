@@ -12,8 +12,12 @@ import {
   analyzeCpForSubjectAndPhase,
   buildDefaultTpsForBab,
   CP_REGULATIONS,
+  detectJenjangFromContext,
+  EducationJenjang,
   isAgamaBudiPekertiSubject,
+  SD_SUBJECT_CATALOG,
   SMA_SUBJECT_CATALOG,
+  SMP_SUBJECT_CATALOG,
 } from './cpReferences';
 import {
   doesIndikatorMismatchType,
@@ -28,20 +32,84 @@ import {
 import { applyVisualAdaptationToQuestion } from '../utils/visualHelpers';
 import { deduplicateQuestionList } from '../utils/questionDeduplication';
 
-export const DAFTAR_MATA_PELAJARAN: string[] = SMA_SUBJECT_CATALOG.map(
-  (s) => s.name
+export const DAFTAR_MATA_PELAJARAN: string[] = Array.from(
+  new Set([
+    ...SMA_SUBJECT_CATALOG.map((s) => s.name),
+    ...SMP_SUBJECT_CATALOG.map((s) => s.name),
+    ...SD_SUBJECT_CATALOG.map((s) => s.name),
+  ])
 );
 
-export const DAFTAR_KELAS: { label: string; fase: string; jenjang: string }[] = [
+export const DAFTAR_JENJANG: {
+  value: EducationJenjang;
+  label: string;
+  shortLabel: string;
+  defaultKelas: string;
+  defaultFase: string;
+  defaultSekolah: string;
+}[] = [
+  {
+    value: 'SD',
+    label: 'SD / MI (Fase A–C · Kelas I–VI)',
+    shortLabel: 'SD',
+    defaultKelas: 'Kelas V (5)',
+    defaultFase: 'Fase C',
+    defaultSekolah: 'SD Negeri 1 Nusantara',
+  },
+  {
+    value: 'SMP',
+    label: 'SMP / MTs (Fase D · Kelas VII–IX)',
+    shortLabel: 'SMP',
+    defaultKelas: 'Kelas VII (7)',
+    defaultFase: 'Fase D',
+    defaultSekolah: 'SMP Negeri 1 Nusantara',
+  },
+  {
+    value: 'SMA',
+    label: 'SMA / MA (Fase E–F · Kelas X–XII)',
+    shortLabel: 'SMA',
+    defaultKelas: 'Kelas X (10)',
+    defaultFase: 'Fase E',
+    defaultSekolah: 'SMA Negeri 1 Nusantara',
+  },
+];
+
+export const DAFTAR_KELAS: {
+  label: string;
+  fase: string;
+  jenjang: EducationJenjang;
+}[] = [
+  { label: 'Kelas I (1)', fase: 'Fase A', jenjang: 'SD' },
+  { label: 'Kelas II (2)', fase: 'Fase A', jenjang: 'SD' },
+  { label: 'Kelas III (3)', fase: 'Fase B', jenjang: 'SD' },
+  { label: 'Kelas IV (4)', fase: 'Fase B', jenjang: 'SD' },
+  { label: 'Kelas V (5)', fase: 'Fase C', jenjang: 'SD' },
+  { label: 'Kelas VI (6)', fase: 'Fase C', jenjang: 'SD' },
+  { label: 'Kelas VII (7)', fase: 'Fase D', jenjang: 'SMP' },
+  { label: 'Kelas VIII (8)', fase: 'Fase D', jenjang: 'SMP' },
+  { label: 'Kelas IX (9)', fase: 'Fase D', jenjang: 'SMP' },
   { label: 'Kelas X (10)', fase: 'Fase E', jenjang: 'SMA' },
   { label: 'Kelas XI (11)', fase: 'Fase F', jenjang: 'SMA' },
   { label: 'Kelas XII (12)', fase: 'Fase F', jenjang: 'SMA' },
 ];
 
-export const DAFTAR_FASE: { value: string; label: string }[] = [
-  { value: 'Fase E', label: 'Fase E (Kelas X SMA)' },
-  { value: 'Fase F', label: 'Fase F (Kelas XI–XII SMA)' },
+export const DAFTAR_FASE: {
+  value: string;
+  label: string;
+  jenjang: EducationJenjang;
+}[] = [
+  { value: 'Fase A', label: 'Fase A (Kelas I–II SD)', jenjang: 'SD' },
+  { value: 'Fase B', label: 'Fase B (Kelas III–IV SD)', jenjang: 'SD' },
+  { value: 'Fase C', label: 'Fase C (Kelas V–VI SD)', jenjang: 'SD' },
+  { value: 'Fase D', label: 'Fase D (Kelas VII–IX SMP)', jenjang: 'SMP' },
+  { value: 'Fase E', label: 'Fase E (Kelas X SMA)', jenjang: 'SMA' },
+  { value: 'Fase F', label: 'Fase F (Kelas XI–XII SMA)', jenjang: 'SMA' },
 ];
+
+export function defaultUseOptionEForJenjang(jenjang?: string): boolean {
+  const j = (jenjang || '').toUpperCase();
+  return j === 'SD' || j === 'SMP' ? false : true;
+}
 
 export const KURIKULUM_TETAP = 'Kurikulum Deep Learning';
 
@@ -202,11 +270,15 @@ export function createEmptyQuestion(
   bab?: BabMateriConfig,
   indexWithinBab = 0,
   fase = 'Fase E',
-  kelas = 'Kelas X (10)'
+  kelas = 'Kelas X (10)',
+  jenjang?: string
 ): QuestionItem {
   const id = `q_${Date.now()}_${nomor}_${Math.random().toString(36).slice(2, 7)}`;
   const defaultBobot =
     type === 'PG' ? 2 : type === 'JAWABAN_SINGKAT' ? 3 : type === 'MENJODOHKAN' ? 4 : 10;
+
+  const resolvedJenjang = detectJenjangFromContext(jenjang, kelas, fase);
+  const useOptE = type === 'PG' ? defaultUseOptionEForJenjang(resolvedJenjang) : false;
 
   const materiLabel = bab
     ? `${bab.namaBab}${bab.lingkupMateri ? ` — ${bab.lingkupMateri}` : ''}`
@@ -246,6 +318,7 @@ export function createEmptyQuestion(
     mataPelajaran,
     kelas,
     fase,
+    jenjang: resolvedJenjang,
     kelasSemester: `${kelas} / ${fase}`,
     babMateriList: bab ? [bab] : [],
   };
@@ -272,7 +345,7 @@ export function createEmptyQuestion(
       D: '',
       E: '',
     },
-    useOptionE: true,
+    useOptionE: useOptE,
     kunciPg: 'A',
     kunciEsai: '',
     kunciSingkat: '',
@@ -511,18 +584,31 @@ export function syncQuestionsWithBabAndTypes(
     subjectChanged?: boolean;
     kelas?: string;
     fase?: string;
+    jenjang?: string;
   }
 ): QuestionItem[] {
   const effectiveFase = options?.fase || INITIAL_METADATA.fase;
+  const effectiveJenjang = detectJenjangFromContext(
+    options?.jenjang,
+    options?.kelas,
+    effectiveFase
+  );
   const effectiveKelas =
     options?.kelas ||
-    (effectiveFase === 'Fase E' ? 'Kelas X (10)' : 'Kelas XI (11)');
+    DAFTAR_KELAS.find((k) => k.fase === effectiveFase)?.label ||
+    (effectiveJenjang === 'SD'
+      ? 'Kelas V (5)'
+      : effectiveJenjang === 'SMP'
+      ? 'Kelas VII (7)'
+      : 'Kelas X (10)');
+  const defaultOptE = defaultUseOptionEForJenjang(effectiveJenjang);
 
   const effectiveMeta: ExamMetadata = {
     ...INITIAL_METADATA,
     mataPelajaran,
     kelas: effectiveKelas,
     fase: effectiveFase,
+    jenjang: effectiveJenjang,
     kelasSemester: `${effectiveKelas} / ${effectiveFase}`,
     babMateriList: babList,
   };
@@ -648,7 +734,12 @@ export function syncQuestionsWithBabAndTypes(
         materi: targetBab ? updatedMateri : match.materi,
         kdCp: updatedCp,
         tujuanPembelajaran: updatedTp,
-        useOptionE: match.type === 'PG' ? true : match.useOptionE,
+        useOptionE:
+          match.type === 'PG'
+            ? options?.refreshCpMetadata
+              ? defaultOptE
+              : match.useOptionE
+            : match.useOptionE,
         isAutoDraft: keepAutoDraft ? true : match.isAutoDraft,
         sumberBuku:
           !match.manualFields?.sumberBuku && shouldSyncCp
@@ -664,7 +755,8 @@ export function syncQuestionsWithBabAndTypes(
           targetBab,
           indexInBab,
           effectiveFase,
-          effectiveKelas
+          effectiveKelas,
+          effectiveJenjang
         )
       );
     }
@@ -727,7 +819,11 @@ export function syncQuestionsWithBabAndTypes(
       Boolean(q.butuhGambar)
     );
 
-    if (updatedQ.type === 'PG' && (!updatedQ.useOptionE || !updatedQ.opsiPg.E?.trim())) {
+    if (
+      updatedQ.type === 'PG' &&
+      updatedQ.useOptionE &&
+      !updatedQ.opsiPg.E?.trim()
+    ) {
       return generateSmartDraftContentForQuestion(
         updatedQ,
         effectiveMeta,
