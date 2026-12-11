@@ -612,7 +612,7 @@ ATURAN WAJIB PENYAJIAN MATEMATIKA, SAINS & VISUAL:
 
 5. Sinkronisasi Indikator, Soal, Label Gambar, Opsi/Pasangan, dan Kunci dengan Bentuk Soal:
    - Field "indikator" WAJIB berpola ABCD ("Disajikan ..., peserta didik dapat ... dengan benar.") yang selaras dengan Bentuk Soal DAN menyebut media visualnya (misal "Disajikan tabel/grafik/diagram/gambar ...") apabila "butuh_gambar": true:
-     * PG: "... dapat menentukan/memilih ... melalui pilihan A–E dengan benar." (atau A–D bila 4 opsi).
+     * PG: "... dapat menentukan/memilih ... dengan benar." (atau 4 opsi bila 4 pilihan).
      * JAWABAN_SINGKAT: "... dapat menuliskan nilai/istilah ... secara singkat dan tepat dengan benar."
      * MENJODOHKAN: "... dapat memasangkan pernyataan/unsur pada kolom kiri dengan padanan yang tepat di kolom kanan dengan benar."
      * ESAY: "... dapat menguraikan langkah analisis/penyelesaian ... secara sistematis dan lengkap dengan benar."
