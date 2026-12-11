@@ -38,14 +38,14 @@ export function detectVisualKind(
     return 'tabel';
   }
   if (
-    /grafik|kurva|koordinat|kartesius|histogram|diagram batang|diagram garis|diagram pencar|sumbu x|sumbu y|titik potong|titik puncak|gradien|persamaan garis|fungsi kuadrat|parabola|eksponen|logaritma|sinus|kosinus|\bgraph\b|\bchart\b/i.test(
+    /grafik|kurva|koordinat|kartesius|histogram|diagram batang|diagram garis|diagram lingkaran|diagram pencar|garis bilangan|sumbu x|sumbu y|titik potong|titik puncak|gradien|persamaan garis|fungsi kuadrat|parabola|eksponen|logaritma|sinus|kosinus|\bgraph\b|\bchart\b/i.test(
       combined
     )
   ) {
     return 'grafik';
   }
   if (
-    /segitiga|lingkaran|jari-jari|diameter|juring|busur|persegi panjang|persegi|kubus|balok|prisma|tabung|kerucut|bola|sudut|elevasi|depresi|tangga|menara|trigonometri|bangun|geometri|vektor|gaya|bidang miring|rangkaian|resistor|hambatan|ohm|Ω|seri|paralel|triangle|circle|rectangle/i.test(
+    /segitiga|lingkaran|jari-jari|diameter|juring|busur|persegi panjang|persegi|trapesium|jajar\s*genjang|jajargenjang|belah\s*ketupat|layang-layang|kubus|balok|prisma|limas|tabung|kerucut|bola|sudut|berpelurus|berpenyiku|elevasi|depresi|tangga|menara|trigonometri|bangun\s*datar|bangun\s*ruang|\bbangun\b|geometri|vektor|gaya|bidang miring|rangkaian|resistor|hambatan|ohm|Ω|seri|paralel|triangle|circle|rectangle/i.test(
       combined
     )
   ) {
@@ -55,6 +55,31 @@ export function detectVisualKind(
     return 'peta';
   }
   return 'diagram';
+}
+
+export function shouldAlwaysUseSvgVisual(
+  question: Pick<QuestionItem, 'indikator' | 'rumusanSoal' | 'materi' | 'namaBab' | 'jenisGambar'>,
+  metadata?: Pick<ExamMetadata, 'mataPelajaran'>
+): boolean {
+  if (question.jenisGambar === 'manual') return false;
+  const kind = detectVisualKind(question.indikator, question.rumusanSoal, question.materi);
+  if (kind === 'geometri' || kind === 'grafik' || kind === 'tabel' || kind === 'diagram') {
+    const combined = `${metadata?.mataPelajaran || ''} ${question.materi || ''} ${question.namaBab || ''} ${question.indikator || ''} ${question.rumusanSoal || ''}`.toLowerCase();
+    // Jika jelas merupakan ilustrasi biologi/peta geografis/eksperimen non-skematik, izinkan AI; selain itu (terutama Matematika & bangun/grafik/diagram/tabel) wajib SVG inline
+    const isOrganicBioOrGeoPhoto =
+      /\b(sel hewan|sel tumbuhan|organel|mitokondria|jantung|nefron|alveolus|anatomi|jaring makanan|fotosintesis|gunung|sungai|batuan)\b/i.test(
+        combined
+      ) &&
+      !/\b(matematika|grafik|tabel|bangun|persegi|segitiga|lingkaran|diagram batang|diagram garis|diagram lingkaran|diagram venn)\b/i.test(
+        combined
+      );
+    if (!isOrganicBioOrGeoPhoto) {
+      return true;
+    }
+  }
+  return /\b(matematika|statistika|geometri|aljabar|kalkulus|trigonometri|bangun datar|bangun ruang|grafik|diagram|koordinat)\b/i.test(
+    `${metadata?.mataPelajaran || ''} ${question.materi || ''} ${question.indikator || ''} ${question.rumusanSoal || ''}`
+  );
 }
 
 export function getVisualKindLabelId(kind: VisualKind): string {
@@ -261,12 +286,109 @@ function buildGeometryContentSvg(question: QuestionItem, topicText: string): {
     };
   }
 
-  // 3. Persegi / Persegi Panjang / Kubus / Balok
+  // 2b. Trapesium
+  if (/trapesium/i.test(lower)) {
+    const nums = extractNumericValues(fullText);
+    const topLabel = nums[0] || '10 cm';
+    const bottomLabel = nums[1] || '18 cm';
+    const heightLabel = isShort ? 't = ?' : nums[2] || '8 cm';
+    return {
+      deskripsi: `Bangun datar trapesium dengan sisi sejajar ${topLabel}, ${bottomLabel}, dan tinggi ${heightLabel} untuk soal nomor ${question.nomor}.`,
+      inner: `
+        <polygon points="168,94 352,94 406,242 114,242" fill="#eff6ff" stroke="#1d4ed8" stroke-width="2.5"/>
+        <line x1="168" y1="94" x2="168" y2="242" stroke="#dc2626" stroke-width="2" stroke-dasharray="5 4"/>
+        <rect x="168" y="226" width="16" height="16" fill="none" stroke="#dc2626" stroke-width="1.6"/>
+        <text x="260" y="82" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1e3a8a">a = ${escapeXmlText(topLabel)}</text>
+        <text x="260" y="266" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1e3a8a">b = ${escapeXmlText(bottomLabel)}</text>
+        <text x="156" y="172" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="12.5" font-weight="bold" fill="#b91c1c">${escapeXmlText(heightLabel)}</text>
+      `,
+    };
+  }
+
+  // 2c. Jajar Genjang
+  if (/jajar\s*genjang|jajargenjang/i.test(lower)) {
+    const nums = extractNumericValues(fullText);
+    const baseLabel = nums[0] || '14 cm';
+    const heightLabel = isShort ? 't = ?' : nums[1] || '8 cm';
+    return {
+      deskripsi: `Bangun datar jajar genjang dengan alas ${baseLabel} dan tinggi ${heightLabel} untuk soal nomor ${question.nomor}.`,
+      inner: `
+        <polygon points="154,96 404,96 364,240 114,240" fill="#ecfdf5" stroke="#059669" stroke-width="2.5"/>
+        <line x1="154" y1="96" x2="154" y2="240" stroke="#dc2626" stroke-width="2" stroke-dasharray="5 4"/>
+        <rect x="154" y="224" width="16" height="16" fill="none" stroke="#dc2626" stroke-width="1.6"/>
+        <text x="239" y="264" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#065f46">alas = ${escapeXmlText(baseLabel)}</text>
+        <text x="144" y="172" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="12.5" font-weight="bold" fill="#b91c1c">${escapeXmlText(heightLabel)}</text>
+      `,
+    };
+  }
+
+  // 2d. Belah Ketupat / Layang-Layang
+  if (/belah\s*ketupat|layang-layang/i.test(lower)) {
+    const isKite = /layang-layang/i.test(lower);
+    const nums = extractNumericValues(fullText);
+    const d1Label = nums[0] || '16 cm';
+    const d2Label = isShort ? 'd₂ = ?' : nums[1] || '12 cm';
+    const pts = isKite ? '260,72 372,146 260,268 148,146' : '260,76 376,170 260,264 144,170';
+    const midY = isKite ? 146 : 170;
+    return {
+      deskripsi: `Bangun datar ${isKite ? 'layang-layang' : 'belah ketupat'} dengan diagonal ${d1Label} dan ${d2Label} untuk soal nomor ${question.nomor}.`,
+      inner: `
+        <polygon points="${pts}" fill="#f5f3ff" stroke="#6d28d9" stroke-width="2.5"/>
+        <line x1="260" y1="${isKite ? 72 : 76}" x2="260" y2="${isKite ? 268 : 264}" stroke="#1d4ed8" stroke-width="1.8" stroke-dasharray="5 4"/>
+        <line x1="${isKite ? 148 : 144}" y1="${midY}" x2="${isKite ? 372 : 376}" y2="${midY}" stroke="#dc2626" stroke-width="1.8" stroke-dasharray="5 4"/>
+        <text x="272" y="${midY - 22}" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="#1e3a8a">d₁ = ${escapeXmlText(d1Label)}</text>
+        <text x="320" y="${midY + 18}" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="#b91c1c">d₂ = ${escapeXmlText(d2Label)}</text>
+      `,
+    };
+  }
+
+  // 2e. Tabung / Kerucut (Bangun Ruang Sisi Lengkung)
+  if (/tabung|silinder|kerucut/i.test(lower)) {
+    const isCone = /kerucut/i.test(lower);
+    const rMatch = fullText.match(/(?:jari-jari|radius|\br\b)\s*(?:=|adalah|sepanjang)?\s*(\d+(?:[.,]\d+)?)\s*(cm|m|dm)?/i);
+    const tMatch = fullText.match(/(?:tinggi|\bt\b)\s*(?:=|adalah|setinggi)?\s*(\d+(?:[.,]\d+)?)\s*(cm|m|dm)?/i);
+    const nums = extractNumericValues(fullText);
+    const rVal = rMatch ? `${rMatch[1]} ${rMatch[2] || 'cm'}` : nums[0] || '7 cm';
+    const tVal = isShort ? 't = ?' : tMatch ? `${tMatch[1]} ${tMatch[2] || 'cm'}` : nums[1] || '12 cm';
+    if (isCone) {
+      return {
+        deskripsi: `Bangun ruang kerucut dengan jari-jari ${rVal} dan tinggi ${tVal} untuk soal nomor ${question.nomor}.`,
+        inner: `
+          <ellipse cx="250" cy="236" rx="92" ry="26" fill="#eff6ff" stroke="#1d4ed8" stroke-width="2.3"/>
+          <line x1="158" y1="236" x2="250" y2="76" stroke="#1d4ed8" stroke-width="2.5"/>
+          <line x1="342" y1="236" x2="250" y2="76" stroke="#1d4ed8" stroke-width="2.5"/>
+          <line x1="250" y1="76" x2="250" y2="236" stroke="#dc2626" stroke-width="2" stroke-dasharray="5 4"/>
+          <line x1="250" y1="236" x2="342" y2="236" stroke="#059669" stroke-width="2.2"/>
+          <circle cx="250" cy="236" r="3.5" fill="#0f172a"/>
+          <text x="238" y="166" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="12.5" font-weight="bold" fill="#b91c1c">t = ${escapeXmlText(tVal)}</text>
+          <text x="296" y="254" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12.5" font-weight="bold" fill="#065f46">r = ${escapeXmlText(rVal)}</text>
+        `,
+      };
+    }
+    return {
+      deskripsi: `Bangun ruang tabung dengan jari-jari ${rVal} dan tinggi ${tVal} untuk soal nomor ${question.nomor}.`,
+      inner: `
+        <rect x="162" y="102" width="176" height="134" fill="#eff6ff" stroke="none"/>
+        <ellipse cx="250" cy="236" rx="88" ry="24" fill="#dbeafe" stroke="#1d4ed8" stroke-width="2.3"/>
+        <line x1="162" y1="102" x2="162" y2="236" stroke="#1d4ed8" stroke-width="2.5"/>
+        <line x1="338" y1="102" x2="338" y2="236" stroke="#1d4ed8" stroke-width="2.5"/>
+        <ellipse cx="250" cy="102" rx="88" ry="24" fill="#eff6ff" stroke="#1d4ed8" stroke-width="2.5"/>
+        <line x1="250" y1="102" x2="338" y2="102" stroke="#059669" stroke-width="2.2"/>
+        <circle cx="250" cy="102" r="3.5" fill="#0f172a"/>
+        <text x="294" y="95" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="#065f46">r = ${escapeXmlText(rVal)}</text>
+        <text x="352" y="174" font-family="DejaVu Sans, sans-serif" font-size="12.5" font-weight="bold" fill="#b91c1c">t = ${escapeXmlText(tVal)}</text>
+      `,
+    };
+  }
+
+  // 3. Kubus / Balok (3D Wireframe) & Persegi / Persegi Panjang (2D)
   if (/persegi panjang|persegi|kubus|balok|kebun|lapangan|\brectangle\b/i.test(lower)) {
     const pMatch = fullText.match(/(?:panjang|\bp\b)\s*(?:=|adalah|sebesar)?\s*(\d+(?:[.,]\d+)?)\s*(cm|m|dm|mm|satuan)?/i);
     const lMatch = fullText.match(/(?:lebar|\bl\b)\s*(?:=|adalah|sebesar)?\s*(\d+(?:[.,]\d+)?)\s*(cm|m|dm|mm|satuan)?/i);
+    const tMatch = fullText.match(/(?:tinggi|\bt\b)\s*(?:=|adalah|sebesar)?\s*(\d+(?:[.,]\d+)?)\s*(cm|m|dm|mm|satuan)?/i);
     const sMatch = fullText.match(/(?:sisi|rusuk|\bs\b)\s*(?:=|adalah|sebesar)?\s*(\d+(?:[.,]\d+)?)\s*(cm|m|dm|mm|satuan)?/i);
     const nums = extractNumericValues(fullText);
+    const isCubeOrBox = /kubus|balok/i.test(lower);
     const isSquare = /persegi(?!\s+panjang)|kubus/i.test(lower) && !lMatch;
     const widthVal = isSquare
       ? sMatch
@@ -280,16 +402,80 @@ function buildGeometryContentSvg(question: QuestionItem, topicText: string): {
       : lMatch
       ? `${lMatch[1]} ${lMatch[2] || 'cm'}`
       : nums[1] || '10 cm';
+    const depthVal = tMatch
+      ? `${tMatch[1]} ${tMatch[2] || 'cm'}`
+      : nums[2] || (isShort ? 't = ?' : '8 cm');
+
+    if (isCubeOrBox) {
+      const w = isSquare ? 128 : 178;
+      const h = isSquare ? 128 : 106;
+      const dx = 48;
+      const dy = 38;
+      const fx = isSquare ? 174 : 148;
+      const fy = 122;
+      return {
+        deskripsi: `Bangun ruang ${isSquare ? 'kubus' : 'balok'} berukuran ${widthVal} × ${heightVal}${isSquare ? '' : ` × ${depthVal}`} untuk soal nomor ${question.nomor}.`,
+        inner: `
+          <rect x="${fx + dx}" y="${fy - dy}" width="${w}" height="${h}" fill="#eff6ff" fill-opacity="0.55" stroke="#93c5fd" stroke-width="1.6" stroke-dasharray="4 3"/>
+          <line x1="${fx}" y1="${fy + h}" x2="${fx + dx}" y2="${fy + h - dy}" stroke="#93c5fd" stroke-width="1.6" stroke-dasharray="4 3"/>
+          <rect x="${fx}" y="${fy}" width="${w}" height="${h}" fill="#eff6ff" fill-opacity="0.72" stroke="#1d4ed8" stroke-width="2.4"/>
+          <line x1="${fx}" y1="${fy}" x2="${fx + dx}" y2="${fy - dy}" stroke="#1d4ed8" stroke-width="2.2"/>
+          <line x1="${fx + w}" y1="${fy}" x2="${fx + w + dx}" y2="${fy - dy}" stroke="#1d4ed8" stroke-width="2.2"/>
+          <line x1="${fx + w}" y1="${fy + h}" x2="${fx + w + dx}" y2="${fy + h - dy}" stroke="#1d4ed8" stroke-width="2.2"/>
+          <line x1="${fx + dx}" y1="${fy - dy}" x2="${fx + w + dx}" y2="${fy - dy}" stroke="#1d4ed8" stroke-width="2.2"/>
+          <line x1="${fx + w + dx}" y1="${fy - dy}" x2="${fx + w + dx}" y2="${fy + h - dy}" stroke="#1d4ed8" stroke-width="2.2"/>
+          <text x="${fx + w / 2}" y="${fy + h + 22}" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12.5" font-weight="bold" fill="#1e3a8a">${isSquare ? 's = ' : 'p = '}${escapeXmlText(widthVal)}</text>
+          <text x="${fx + w + dx / 2 + 18}" y="${fy + h - dy / 2 + 12}" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="#065f46">${isSquare ? 's = ' : 'l = '}${escapeXmlText(heightVal)}</text>
+          <text x="${fx + w + dx + 12}" y="${fy + h / 2 - dy / 2}" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="#b91c1c">${isSquare ? '' : `t = ${escapeXmlText(depthVal)}`}</text>
+        `,
+      };
+    }
+
     const rectW = isSquare ? 156 : 240;
     const rectX = Math.round((520 - rectW) / 2);
 
     return {
-      deskripsi: `Bangun ${isSquare ? 'persegi' : 'persegi panjang'} berukuran ${widthVal} × ${heightVal} untuk soal nomor ${question.nomor}.`,
+      deskripsi: `Bangun datar ${isSquare ? 'persegi' : 'persegi panjang'} berukuran ${widthVal} × ${heightVal} untuk soal nomor ${question.nomor}.`,
       inner: `
         <rect x="${rectX}" y="94" width="${rectW}" height="148" fill="#eff6ff" stroke="#1d4ed8" stroke-width="2.5"/>
         <text x="260" y="264" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1e3a8a">${isSquare ? 's = ' : 'p = '}${escapeXmlText(widthVal)}</text>
         <text x="${rectX + rectW + 14}" y="172" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#065f46">${isSquare ? 's = ' : 'l = '}${escapeXmlText(heightVal)}</text>
         <text x="260" y="172" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12.5" font-weight="bold" fill="${isShort ? '#b45309' : '#334155'}">${isShort ? 'Nilai Target = ?' : escapeXmlText(truncateLabel(topicText, 24))}</text>
+      `,
+    };
+  }
+
+  // 3b. Sudut / Garis Berpelurus / Berpenyiku (bukan segitiga)
+  if (/sudut|berpelurus|berpenyiku|bertolak belakang|sehadap/i.test(lower) && !/segitiga|lingkaran|elevasi|depresi/i.test(lower)) {
+    const isRight = /berpenyiku|siku-siku/i.test(lower);
+    const angleMatch = fullText.match(/(\d+(?:[.,]\d+)?)\s*°/);
+    const a1 = angleMatch ? `${angleMatch[1]}°` : isRight ? '35°' : '125°';
+    const a2 = isShort ? 'x = ?' : 'x°';
+    if (isRight) {
+      return {
+        deskripsi: `Diagram dua sudut berpenyiku (${a1} dan ${a2}) membentuk sudut siku-siku 90° untuk soal nomor ${question.nomor}.`,
+        inner: `
+          <line x1="150" y1="242" x2="390" y2="242" stroke="#0f172a" stroke-width="2.8"/>
+          <line x1="150" y1="242" x2="150" y2="88" stroke="#0f172a" stroke-width="2.8"/>
+          <rect x="150" y="220" width="22" height="22" fill="none" stroke="#64748b" stroke-width="1.8"/>
+          <line x1="150" y1="242" x2="335" y2="115" stroke="#1d4ed8" stroke-width="2.5"/>
+          <path d="M 218 242 A 68 68 0 0 0 205 204" fill="none" stroke="#dc2626" stroke-width="2.2"/>
+          <path d="M 192 213 A 52 52 0 0 0 150 190" fill="none" stroke="#059669" stroke-width="2.2"/>
+          <text x="236" y="224" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#b91c1c">${escapeXmlText(a1)}</text>
+          <text x="172" y="176" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#065f46">${escapeXmlText(a2)}</text>
+        `,
+      };
+    }
+    return {
+      deskripsi: `Diagram sudut berpelurus (${a1} dan ${a2}) pada garis lurus 180° untuk soal nomor ${question.nomor}.`,
+      inner: `
+        <line x1="76" y1="234" x2="444" y2="234" stroke="#0f172a" stroke-width="2.8"/>
+        <circle cx="260" cy="234" r="4.5" fill="#0f172a"/>
+        <line x1="260" y1="234" x2="365" y2="104" stroke="#1d4ed8" stroke-width="2.6"/>
+        <path d="M 206 234 A 54 54 0 0 1 294 192" fill="none" stroke="#dc2626" stroke-width="2.2"/>
+        <path d="M 304 180 A 68 68 0 0 1 328 234" fill="none" stroke="#059669" stroke-width="2.2"/>
+        <text x="202" y="196" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#b91c1c">${escapeXmlText(a1)}</text>
+        <text x="334" y="216" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#065f46">${escapeXmlText(a2)}</text>
       `,
     };
   }
@@ -671,8 +857,114 @@ function buildGraphContentSvg(question: QuestionItem, topicText: string): {
   const isExp = /eksponen|2\^x|2ˣ|a\^x|aˣ|logaritma/i.test(lower);
   const isKinematics = /kecepatan|v-t|jarak|s-t|\bt\s*\(s\)|\bv\s*\(m\/s\)/i.test(lower);
 
-  // 1. Diagram Batang / Histogram (berawal dari angka 0 pada sumbu Y dengan skala numerik lengkap)
-  if (isBar) {
+  // 1a. Garis Bilangan (Number Line)
+  if (/garis bilangan/i.test(lower)) {
+    const nums = (fullText.match(/-?\d+/g) || [])
+      .map((n) => Number(n))
+      .filter((n) => Number.isFinite(n) && Math.abs(n) <= 20 && n !== question.nomor);
+    const minTick = Math.min(-5, ...(nums.length ? nums : [-5]));
+    const maxTick = Math.max(5, ...(nums.length ? nums : [5]));
+    const span = Math.max(10, maxTick - minTick);
+    const step = span > 16 ? 2 : 1;
+    const xStart = 52;
+    const xEnd = 468;
+    const axisY = 186;
+    const toPx = (v: number) => xStart + ((v - minTick) / span) * (xEnd - xStart);
+    const ticks: string[] = [];
+    for (let v = minTick; v <= maxTick; v += step) {
+      const px = toPx(v);
+      ticks.push(`
+        <line x1="${px.toFixed(1)}" y1="${axisY - 7}" x2="${px.toFixed(1)}" y2="${axisY + 7}" stroke="${v === 0 ? '#dc2626' : '#0f172a'}" stroke-width="${v === 0 ? 2.4 : 1.5}"/>
+        <text x="${px.toFixed(1)}" y="${axisY + 24}" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" font-weight="${v === 0 ? 'bold' : 'normal'}" fill="${v === 0 ? '#dc2626' : '#0f172a'}">${v}</text>
+      `);
+    }
+    const pA = nums[0] ?? -3;
+    const pB = nums[1] ?? 4;
+    const pxA = toPx(pA);
+    const pxB = toPx(pB);
+    return {
+      deskripsi: `Garis bilangan berskala lengkap dengan titik pusat 0 untuk soal nomor ${question.nomor}.`,
+      inner: `
+        <line x1="${xStart - 16}" y1="${axisY}" x2="${xEnd + 16}" y2="${axisY}" stroke="#0f172a" stroke-width="2.4"/>
+        <polygon points="${xEnd + 22},${axisY} ${xEnd + 11},${axisY - 5} ${xEnd + 11},${axisY + 5}" fill="#0f172a"/>
+        <polygon points="${xStart - 22},${axisY} ${xStart - 11},${axisY - 5} ${xStart - 11},${axisY + 5}" fill="#0f172a"/>
+        ${ticks.join('')}
+        <path d="M ${pxA.toFixed(1)} ${axisY - 8} Q ${((pxA + pxB) / 2).toFixed(1)} 104 ${pxB.toFixed(1)} ${axisY - 12}" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-dasharray="5 3"/>
+        <circle cx="${pxA.toFixed(1)}" cy="${axisY}" r="5.5" fill="#1d4ed8"/>
+        <circle cx="${pxB.toFixed(1)}" cy="${axisY}" r="5.5" fill="${isShort ? '#f59e0b' : '#059669'}"/>
+        <text x="${pxB.toFixed(1)}" y="148" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="${isShort ? '#b45309' : '#065f46'}">${isShort ? '?' : pB}</text>
+      `,
+    };
+  }
+
+  // 1b. Diagram Lingkaran (Pie Chart)
+  if (/diagram lingkaran/i.test(lower)) {
+    const labeledPairs = Array.from(
+      `${question.indikator || ''} ${question.rumusanSoal || ''}`.matchAll(
+        /([A-Za-z0-9/.\-]+)\s*[:=→]?\s*(\d+(?:[.,]\d+)?)\s*(%|°)?/g
+      )
+    )
+      .map((m) => ({
+        cat: truncateLabel(m[1], 12),
+        val: Number(m[2].replace(',', '.')),
+        unit: m[3] || '%',
+      }))
+      .filter((p) => Number.isFinite(p.val) && p.val > 0 && p.val <= 360 && p.cat.length >= 2 && !/soal|nomor|no/i.test(p.cat))
+      .slice(0, 5);
+
+    const slices =
+      labeledPairs.length >= 2
+        ? labeledPairs
+        : [
+            { cat: 'Kategori A', val: 40, unit: '%' },
+            { cat: 'Kategori B', val: 25, unit: '%' },
+            { cat: 'Kategori C', val: 20, unit: '%' },
+            { cat: 'Kategori D', val: 15, unit: '%' },
+          ];
+    const totalVal = slices.reduce((acc, s) => acc + s.val, 0) || 100;
+    const palette = ['#2563eb', '#059669', '#d97706', '#7c3aed', '#dc2626'];
+    const cx = 175;
+    const cy = 176;
+    const r = 90;
+    let startAngle = -Math.PI / 2;
+    const wedgesSvg: string[] = [];
+    const legendSvg: string[] = [];
+
+    slices.forEach((s, idx) => {
+      const angle = (s.val / totalVal) * Math.PI * 2;
+      const endAngle = startAngle + angle;
+      const x1 = cx + r * Math.cos(startAngle);
+      const y1 = cy + r * Math.sin(startAngle);
+      const x2 = cx + r * Math.cos(endAngle);
+      const y2 = cy + r * Math.sin(endAngle);
+      const largeArc = angle > Math.PI ? 1 : 0;
+      const mid = startAngle + angle / 2;
+      const lx = cx + r * 0.62 * Math.cos(mid);
+      const ly = cy + r * 0.62 * Math.sin(mid);
+      const col = palette[idx % palette.length];
+      const isLastShort = isShort && idx === slices.length - 1;
+
+      wedgesSvg.push(`
+        <path d="M ${cx} ${cy} L ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z" fill="${col}" stroke="#ffffff" stroke-width="2"/>
+        <text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" font-weight="bold" fill="#ffffff">${isLastShort ? '?' : `${formatAxisNum(s.val)}${s.unit}`}</text>
+      `);
+      const legY = 104 + idx * 34;
+      legendSvg.push(`
+        <rect x="308" y="${legY}" width="14" height="14" rx="3" fill="${col}"/>
+        <text x="330" y="${legY + 11.5}" font-family="DejaVu Sans, sans-serif" font-size="11.5" font-weight="bold" fill="#1e293b">${escapeXmlText(s.cat)}: ${isLastShort ? '?' : `${formatAxisNum(s.val)}${s.unit}`}</text>
+      `);
+      startAngle = endAngle;
+    });
+
+    return {
+      deskripsi: `Diagram lingkaran (${slices.map((s) => `${s.cat} ${s.val}${s.unit}`).join(', ')}) untuk soal nomor ${question.nomor}.`,
+      inner: `${wedgesSvg.join('')}${legendSvg.join('')}`,
+    };
+  }
+
+  // 1c. Diagram Batang / Histogram / Diagram Garis (berawal dari angka 0 pada sumbu Y dengan skala numerik lengkap)
+  const isLineChart = /diagram garis/i.test(lower);
+  if (isBar || isLineChart) {
     const labeledPairs = Array.from(
       `${question.indikator || ''} ${question.rumusanSoal || ''}`.matchAll(
         /([A-Za-z0-9/.\-]+)\s*[:=→]\s*(\d+(?:[.,]\d+)?)/g
@@ -718,6 +1010,39 @@ function buildGraphContentSvg(question: QuestionItem, topicText: string): {
 
     const slotW = plotW / barData.length;
     const barW = Math.min(48, Math.max(24, slotW * 0.54));
+
+    if (isLineChart && !isBar) {
+      const pts = barData.map((item, idx) => ({
+        cx: plotLeft + slotW * (idx + 0.5),
+        cy: plotBottom - Math.max(4, (item.val / yMax) * plotH),
+        item,
+        isLastTarget: isShort && idx === barData.length - 1,
+      }));
+      const pathD = pts
+        .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.cx.toFixed(1)} ${p.cy.toFixed(1)}`)
+        .join(' ');
+      const pointsSvg = pts
+        .map(
+          (p) => `
+            <line x1="${p.cx.toFixed(1)}" y1="${p.cy.toFixed(1)}" x2="${p.cx.toFixed(1)}" y2="${plotBottom}" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="3 3"/>
+            <circle cx="${p.cx.toFixed(1)}" cy="${p.cy.toFixed(1)}" r="5.5" fill="${p.isLastTarget ? '#f59e0b' : '#2563eb'}" stroke="#ffffff" stroke-width="2"/>
+            <text x="${p.cx.toFixed(1)}" y="${(p.cy - 10).toFixed(1)}" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" font-weight="bold" fill="${p.isLastTarget ? '#b45309' : '#0f172a'}">${p.isLastTarget ? '?' : escapeXmlText(formatAxisNum(p.item.val))}</text>
+            <text x="${p.cx.toFixed(1)}" y="${plotBottom + 18}" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="10.5" font-weight="bold" fill="#334155">${escapeXmlText(p.item.cat)}</text>
+          `
+        )
+        .join('');
+      return {
+        deskripsi: `Diagram garis berskala mulai dari 0 (${barData.map((b) => `${b.cat}=${b.val}`).join(', ')}) materi ${topicText} untuk soal nomor ${question.nomor}.`,
+        inner: `
+          ${yTicksSvg.join('')}
+          <line x1="${plotLeft}" y1="${plotTop - 8}" x2="${plotLeft}" y2="${plotBottom + 6}" stroke="#0f172a" stroke-width="2"/>
+          <polygon points="${plotLeft},${plotTop - 12} ${plotLeft - 4},${plotTop - 3} ${plotLeft + 4},${plotTop - 3}" fill="#0f172a"/>
+          <path d="${pathD}" fill="none" stroke="#2563eb" stroke-width="3"/>
+          ${pointsSvg}
+        `,
+      };
+    }
+
     const barsSvg = barData
       .map((item, idx) => {
         const h = Math.max(4, (item.val / yMax) * plotH);
@@ -1382,43 +1707,74 @@ export function buildLocalSvgDiagram(
     inner = mp.inner;
     deskripsi = mp.deskripsi;
   } else {
-    const nodes = extractDiagramNodesFromQuestion(question);
-    if (nodes.length >= 4) {
-      deskripsi = `Diagram 4 komponen (${nodes.join(', ')}) materi ${topicText} untuk soal nomor ${question.nomor}.`;
-      inner = [0, 1, 2, 3]
-        .map((idx) => {
-          const x = 30 + idx * 120;
-          const bg = ['#eff6ff', '#ecfdf5', '#fffbeb', '#f5f3ff'][idx];
-          const stroke = ['#2563eb', '#059669', '#d97706', '#7c3aed'][idx];
-          const fg = ['#1e3a8a', '#065f46', '#92400e', '#5b21b6'][idx];
-          return `
-            <rect x="${x}" y="124" width="102" height="78" rx="9" fill="${bg}" stroke="${stroke}" stroke-width="2"/>
-            ${idx < 3 ? `<line x1="${x + 102}" y1="163" x2="${x + 117}" y2="163" stroke="#334155" stroke-width="2"/>` : ''}
-            <text x="${x + 51}" y="154" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11.5" font-weight="bold" fill="${fg}">${escapeXmlText(truncateLabel(nodes[idx], 15))}</text>
-            <text x="${x + 51}" y="176" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="10" fill="#334155">Komponen ${idx + 1}</text>
-          `;
-        })
-        .join('');
-    } else {
-      const n1 = nodes[0] || 'Stimulus';
-      const n2 = nodes[1] || truncateLabel(topicText, 18);
-      const n3 = nodes[2] || (question.type === 'JAWABAN_SINGKAT' ? 'Hasil = ?' : 'Simpulan');
-      deskripsi = `Skema alur konsep (${n1} → ${n2} → ${n3}) materi ${topicText} untuk soal nomor ${question.nomor}.`;
+    const combinedDiagram = `${question.indikator || ''} ${question.rumusanSoal || ''} ${question.materi || ''}`.toLowerCase();
+    if (/diagram\s*venn|himpunan|irisan|gabungan/i.test(combinedDiagram)) {
+      deskripsi = `Diagram Venn himpunan S, A, dan B materi ${topicText} untuk soal nomor ${question.nomor}.`;
       inner = `
-        <rect x="44" y="124" width="122" height="76" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
-        <rect x="199" y="124" width="122" height="76" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
-        <rect x="354" y="124" width="122" height="76" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2.2"/>
-        <line x1="166" y1="162" x2="195" y2="162" stroke="#334155" stroke-width="2.5"/>
-        <polygon points="199,162 190,157 190,167" fill="#334155"/>
-        <line x1="321" y1="162" x2="350" y2="162" stroke="#334155" stroke-width="2.5"/>
-        <polygon points="354,162 345,157 345,167" fill="#334155"/>
-        <text x="105" y="156" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="#1e3a8a">${escapeXmlText(truncateLabel(n1, 16))}</text>
-        <text x="105" y="176" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="10.5" fill="#334155">Data / Unsur</text>
-        <text x="260" y="156" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="#065f46">${escapeXmlText(truncateLabel(n2, 16))}</text>
-        <text x="260" y="176" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="10.5" fill="#334155">Analisis Konsep</text>
-        <text x="415" y="156" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12.5" font-weight="bold" fill="#92400e">${escapeXmlText(truncateLabel(n3, 16))}</text>
-        <text x="415" y="176" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="10.5" fill="#92400e">${escapeXmlText(badgeText)}</text>
+        <rect x="64" y="68" width="392" height="218" rx="10" fill="#f8fafc" stroke="#334155" stroke-width="2"/>
+        <text x="82" y="92" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">S</text>
+        <circle cx="212" cy="176" r="78" fill="#3b82f6" fill-opacity="0.18" stroke="#1d4ed8" stroke-width="2.5"/>
+        <circle cx="308" cy="176" r="78" fill="#10b981" fill-opacity="0.18" stroke="#059669" stroke-width="2.5"/>
+        <text x="164" y="132" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="bold" fill="#1e3a8a">A</text>
+        <text x="348" y="132" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="bold" fill="#065f46">B</text>
+        <text x="260" y="180" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="#0f172a">${question.type === 'JAWABAN_SINGKAT' ? 'A ∩ B = ?' : 'A ∩ B'}</text>
       `;
+    } else if (/diagram\s*panah|relasi|pemetaan|kodomain|domain/i.test(combinedDiagram)) {
+      deskripsi = `Diagram panah relasi himpunan A ke B materi ${topicText} untuk soal nomor ${question.nomor}.`;
+      inner = `
+        <ellipse cx="145" cy="178" rx="74" ry="96" fill="#eff6ff" stroke="#1d4ed8" stroke-width="2.3"/>
+        <ellipse cx="375" cy="178" rx="74" ry="96" fill="#ecfdf5" stroke="#059669" stroke-width="2.3"/>
+        <text x="145" y="74" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#1e3a8a">A</text>
+        <text x="375" y="74" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="bold" fill="#065f46">B</text>
+        <circle cx="155" cy="128" r="4" fill="#0f172a"/><text x="136" y="132" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="#0f172a">1</text>
+        <circle cx="155" cy="178" r="4" fill="#0f172a"/><text x="136" y="182" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="#0f172a">2</text>
+        <circle cx="155" cy="228" r="4" fill="#0f172a"/><text x="136" y="232" text-anchor="end" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="#0f172a">3</text>
+        <circle cx="365" cy="128" r="4" fill="#0f172a"/><text x="384" y="132" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="#0f172a">2</text>
+        <circle cx="365" cy="178" r="4" fill="#0f172a"/><text x="384" y="182" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="#0f172a">4</text>
+        <circle cx="365" cy="228" r="4" fill="#0f172a"/><text x="384" y="232" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="#0f172a">${question.type === 'JAWABAN_SINGKAT' ? '?' : '6'}</text>
+        <line x1="159" y1="128" x2="357" y2="128" stroke="#334155" stroke-width="2"/>
+        <line x1="159" y1="178" x2="357" y2="178" stroke="#334155" stroke-width="2"/>
+        <line x1="159" y1="228" x2="357" y2="228" stroke="#334155" stroke-width="2"/>
+      `;
+    } else {
+      const nodes = extractDiagramNodesFromQuestion(question);
+      if (nodes.length >= 4) {
+        deskripsi = `Diagram 4 komponen (${nodes.join(', ')}) materi ${topicText} untuk soal nomor ${question.nomor}.`;
+        inner = [0, 1, 2, 3]
+          .map((idx) => {
+            const x = 30 + idx * 120;
+            const bg = ['#eff6ff', '#ecfdf5', '#fffbeb', '#f5f3ff'][idx];
+            const stroke = ['#2563eb', '#059669', '#d97706', '#7c3aed'][idx];
+            const fg = ['#1e3a8a', '#065f46', '#92400e', '#5b21b6'][idx];
+            return `
+              <rect x="${x}" y="124" width="102" height="78" rx="9" fill="${bg}" stroke="${stroke}" stroke-width="2"/>
+              ${idx < 3 ? `<line x1="${x + 102}" y1="163" x2="${x + 117}" y2="163" stroke="#334155" stroke-width="2"/>` : ''}
+              <text x="${x + 51}" y="154" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11.5" font-weight="bold" fill="${fg}">${escapeXmlText(truncateLabel(nodes[idx], 15))}</text>
+              <text x="${x + 51}" y="176" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="10" fill="#334155">Komponen ${idx + 1}</text>
+            `;
+          })
+          .join('');
+      } else {
+        const n1 = nodes[0] || 'Stimulus';
+        const n2 = nodes[1] || truncateLabel(topicText, 18);
+        const n3 = nodes[2] || (question.type === 'JAWABAN_SINGKAT' ? 'Hasil = ?' : 'Simpulan');
+        deskripsi = `Skema alur konsep (${n1} → ${n2} → ${n3}) materi ${topicText} untuk soal nomor ${question.nomor}.`;
+        inner = `
+          <rect x="44" y="124" width="122" height="76" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+          <rect x="199" y="124" width="122" height="76" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+          <rect x="354" y="124" width="122" height="76" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2.2"/>
+          <line x1="166" y1="162" x2="195" y2="162" stroke="#334155" stroke-width="2.5"/>
+          <polygon points="199,162 190,157 190,167" fill="#334155"/>
+          <line x1="321" y1="162" x2="350" y2="162" stroke="#334155" stroke-width="2.5"/>
+          <polygon points="354,162 345,157 345,167" fill="#334155"/>
+          <text x="105" y="156" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="#1e3a8a">${escapeXmlText(truncateLabel(n1, 16))}</text>
+          <text x="105" y="176" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="10.5" fill="#334155">Data / Unsur</text>
+          <text x="260" y="156" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="bold" fill="#065f46">${escapeXmlText(truncateLabel(n2, 16))}</text>
+          <text x="260" y="176" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="10.5" fill="#334155">Analisis Konsep</text>
+          <text x="415" y="156" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12.5" font-weight="bold" fill="#92400e">${escapeXmlText(truncateLabel(n3, 16))}</text>
+          <text x="415" y="176" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="10.5" fill="#92400e">${escapeXmlText(badgeText)}</text>
+        `;
+      }
     }
   }
 
@@ -1461,11 +1817,14 @@ export function applyVisualAdaptationToQuestion(
     };
   }
 
+  const preferInlineSvg = shouldAlwaysUseSvgVisual(question, metadata);
+  const hasValidExistingSvg = Boolean(question.kodeSvg && sanitizeSvgMarkup(question.kodeSvg));
+
   const shouldRefreshSvg =
-    question.jenisGambar === 'svg' ||
-    Boolean(question.kodeSvg) ||
+    (question.jenisGambar === 'svg' && (!hasValidExistingSvg || resetNonManualVisual)) ||
+    (preferInlineSvg && !hasValidExistingSvg) ||
     (resetNonManualVisual && question.jenisGambar !== 'manual') ||
-    (!question.gambarUrl && (forceBuildSvgIfNeeded || Boolean(question.butuhGambar) || requiresByText));
+    (!question.gambarUrl && !hasValidExistingSvg && (forceBuildSvgIfNeeded || Boolean(question.butuhGambar) || requiresByText));
 
   if (shouldRefreshSvg) {
     const svgResult = buildLocalSvgDiagram(question, metadata);
@@ -1473,13 +1832,26 @@ export function applyVisualAdaptationToQuestion(
       ...question,
       butuhGambar: true,
       jenisGambar: 'svg',
-      deskripsiGambar: svgResult.deskripsi,
+      deskripsiGambar: question.deskripsiGambar || svgResult.deskripsi,
       kodeSvg: svgResult.kodeSvg,
       gambarUrl: svgStringToDataUrl(svgResult.kodeSvg),
       gambarPosisi: question.gambarPosisi || 'atas',
-      gambarKeterangan: `${getVisualKindLabelId(
-        detectVisualKind(question.indikator, question.rumusanSoal, question.materi)
-      )} soal no. ${question.nomor}`.replace(/^[a-z]/, (c) => c.toUpperCase()),
+      gambarKeterangan:
+        question.gambarKeterangan?.trim() ||
+        `${getVisualKindLabelId(
+          detectVisualKind(question.indikator, question.rumusanSoal, question.materi)
+        )} soal no. ${question.nomor}`.replace(/^[a-z]/, (c) => c.toUpperCase()),
+    };
+  }
+
+  if (hasValidExistingSvg) {
+    const clean = sanitizeSvgMarkup(question.kodeSvg);
+    return {
+      ...question,
+      butuhGambar: true,
+      jenisGambar: 'svg',
+      kodeSvg: clean,
+      gambarUrl: question.gambarUrl || svgStringToDataUrl(clean),
     };
   }
 
