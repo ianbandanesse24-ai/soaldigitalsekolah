@@ -361,7 +361,7 @@ function buildDistinctAngleQuestion(
         ? q.indikator
         : isEng
         ? `Presented with ${scenario} regarding ${focusTopic}, students can determine the most accurate analytical solution through options ${choiceRangeLabel} correctly.`
-        : `Disajikan konteks ${scenario} terkait ${focusTopic} (${babTitle}), peserta didik dapat menentukan analisis atau solusi yang paling tepat melalui pilihan ${choiceRangeLabel} dengan benar.`,
+        : `Disajikan konteks ${scenario} terkait ${focusTopic} (${babTitle}), peserta didik dapat menentukan analisis atau solusi yang paling tepat dengan benar.`,
       pembahasan: isEng
         ? `Evaluating ${focusTopic} in ${scenario} requires linking evidence coherently to ${altTopic} (${tier}). Final answer: ${targetKey}.`
         : `Pada konteks ${scenario}, analisis ${focusTopic} harus mempertimbangkan keterkaitannya dengan ${altTopic} secara konsisten (${tier}). Hasil akhir: ${targetKey}.`,

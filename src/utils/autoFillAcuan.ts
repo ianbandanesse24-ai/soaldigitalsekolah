@@ -785,7 +785,7 @@ export function syncIndikatorDenganBentukSoal(
       : /^(menguraikan)\b/i.test(strippedTask)
       ? `menentukan simpulan analisis mengenai ${coreFocus}`
       : strippedTask || `menentukan konsep yang tepat mengenai ${coreFocus}`;
-    behavior = `${cleanVerbTask} melalui pilihan ${choiceLabel}`;
+    behavior = `${cleanVerbTask}`;
   } else if (q.type === 'JAWABAN_SINGKAT') {
     const cleanVerbTask = /^(memasangkan|menjodohkan|menguraikan)\b/i.test(strippedTask)
       ? `menentukan nilai atau istilah kunci terkait ${coreFocus}`
